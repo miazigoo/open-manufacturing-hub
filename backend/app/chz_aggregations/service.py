@@ -484,12 +484,26 @@ async def _forward_to_onec(config: ChzAggregationRuntimeConfig, record: ChzAggre
         return {"status": "failed", "url": config.onec_url, "delivery_attempted": True, "error": f"1C request failed: {exc}"}
 
     action = {"url": config.onec_url, "http_status": response.status_code, "delivery_attempted": True}
-    if not response.is_success:
-        return {**action, "status": "failed", "error": f"1С ответила HTTP {response.status_code}."}
     try:
         result = response.json()
     except ValueError:
         result = None
+    if not response.is_success:
+        action.update(status="failed", error=f"1С ответила HTTP {response.status_code}.")
+        if isinstance(result, dict) and result.get("success") is False:
+            if 400 <= response.status_code < 500:
+                reason = result.get("error")
+                if isinstance(reason, str) and 0 < len(reason) <= 512 and reason.isprintable():
+                    action["rejection_message"] = reason
+                    action["error"] += f" {reason}"
+            elif response.status_code == 500:
+                error_id = result.get("error_id")
+                if isinstance(error_id, str) and re.fullmatch(
+                    r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", error_id, re.IGNORECASE
+                ):
+                    action["error_id"] = error_id
+                    action["error"] += f" ID ошибки: {error_id}."
+        return action
     # An HTTP response can be a login page or a business rejection, even with status 200.
     if not isinstance(result, dict):
         return {**action, "status": "failed", "error": "Ответ 1С не содержит подтверждения в формате JSON."}

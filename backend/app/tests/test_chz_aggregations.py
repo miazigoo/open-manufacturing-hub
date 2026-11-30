@@ -279,6 +279,52 @@ async def test_registration_marks_forwarded_only_on_erp_acknowledgement(client, 
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(("erp_response", "diagnostics"), [
+    (
+        httpx.Response(422, json={"success": False, "error": "КМ отсутствуют в пуле заказа."}),
+        {"rejection_message": "КМ отсутствуют в пуле заказа."},
+    ),
+    (
+        httpx.Response(500, json={
+            "success": False,
+            "error": "Внутреннее исключение ERP",
+            "error_id": "dc420a1c-a067-4e38-a3b8-bec230058309",
+        }),
+        {"error_id": "dc420a1c-a067-4e38-a3b8-bec230058309"},
+    ),
+    (
+        httpx.Response(500, json={"success": False, "error_id": "Внутреннее исключение ERP"}),
+        {},
+    ),
+    (httpx.Response(502, text="<html>Внутреннее исключение ERP</html>"), {}),
+])
+async def test_registration_preserves_safe_erp_failure_details(client, monkeypatch, erp_response, diagnostics):
+    from app.chz_aggregations import service
+
+    await client.post("/api/packages/omh-package-onec/install", json={"install_demo_data": False})
+    await client.patch("/api/chz-aggregations/settings", json={"onec_url": "https://erp.test/report"})
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(service.httpx, "AsyncClient", lambda **kwargs: async_client(
+        transport=httpx.MockTransport(lambda request: erp_response), **kwargs
+    ))
+    response = await client.post(
+        "/api/chz-aggregations/register-file",
+        data={"order_number": "26-0001/1000", "source_document_id": "failed-batch"},
+        files={"file": ("test.csv", b"010123456789012321ABCD\x1d93TEST\t00046306261900008223\n", "text/csv")},
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "failed"
+    journal = await client.get("/api/chz-aggregations/registrations", params={"source_document_id": "failed-batch"})
+    registration, = journal.json()
+    forward = registration["metadata_json"]["onec_forward"]
+    assert forward["http_status"] == erp_response.status_code
+    assert {key: forward[key] for key in ("error_id", "rejection_message") if key in forward} == diagnostics
+    assert all(value in registration["error_message"] for value in diagnostics.values())
+    assert "Внутреннее исключение ERP" not in journal.text
+    assert "Внутреннее исключение ERP" not in response.text
+
+
+@pytest.mark.anyio
 async def test_disabled_route_records_a_skip_without_contacting_erp(client, monkeypatch):
     from app.chz_aggregations import service
 
