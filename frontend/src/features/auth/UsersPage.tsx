@@ -67,11 +67,11 @@ export function UsersPage() {
           <label>{t('auth.username')}<input value={username} onChange={(event) => setUsername(event.target.value)} required /></label>
           <label>{t('auth.displayName')}<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></label>
           <label>{t('auth.password')}<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-          <label>Role
+          <label>{t('auth.role')}
             <select value={role} onChange={(event) => setRole(event.target.value as AuthRole)}>
-              <option value="operator">operator</option>
-              <option value="viewer">viewer</option>
-              <option value="admin">admin</option>
+              <option value="operator">{t('auth.roleOperator')}</option>
+              <option value="viewer">{t('auth.roleViewer')}</option>
+              <option value="admin">{t('auth.roleAdmin')}</option>
             </select>
           </label>
           <button className="primary-button" disabled={create.isPending}>{t('auth.createUser')}</button>
@@ -81,7 +81,7 @@ export function UsersPage() {
       </section>
       <section className="panel table-panel">
         <div className="panel-toolbar"><h2>{t('nav.users')}</h2><span className="microcopy">{users.data?.length ?? 0}</span></div>
-        {(users.data ?? []).length === 0 ? <EmptyState title={t('auth.noUsers')} detail={t('auth.noUsersDetail')} /> : <table><thead><tr><th>{t('auth.user')}</th><th>Role</th><th>{t('common.labels.status')}</th><th>{t('auth.lastLogin')}</th><th>{t('common.labels.actions')}</th></tr></thead><tbody>{users.data?.map((user) => <tr key={user.id}><td><strong>{user.display_name || user.username}</strong><small>{user.username}</small></td><td><select aria-label={`Role for ${user.username}`} value={user.role ?? 'admin'} disabled={patchRole.isPending} onChange={(event) => patchRole.mutate({ userId: user.id, nextRole: event.target.value as AuthRole })}><option value="admin">admin</option><option value="operator">operator</option><option value="viewer">viewer</option></select></td><td><StatusBadge status={user.enabled ? 'enabled' : 'disabled'} compact /></td><td>{user.last_login_at ? new Date(user.last_login_at).toLocaleString() : t('auth.never')}</td><td><div className="action-row wrap-actions">{user.enabled ? <button className="ghost-button" onClick={() => disable.mutate(user.id)}>{t('packages.disable')}</button> : <button className="primary-button" onClick={() => enable.mutate(user.id)}>{t('packages.enable')}</button>}<button className="ghost-button" onClick={() => resetKeys.mutate(user.id)}>{t('auth.resetRecoveryKeys')}</button></div></td></tr>)}</tbody></table>}
+        {(users.data ?? []).length === 0 ? <EmptyState title={t('auth.noUsers')} detail={t('auth.noUsersDetail')} /> : <table><thead><tr><th>{t('auth.user')}</th><th>{t('auth.role')}</th><th>{t('common.labels.status')}</th><th>{t('auth.lastLogin')}</th><th>{t('common.labels.actions')}</th></tr></thead><tbody>{users.data?.map((user) => <tr key={user.id}><td><strong>{user.display_name || user.username}</strong><small>{user.username}</small></td><td><select aria-label={`${t('auth.role')} ${user.username}`} value={user.role ?? 'admin'} disabled={patchRole.isPending} onChange={(event) => patchRole.mutate({ userId: user.id, nextRole: event.target.value as AuthRole })}><option value="admin">{t('auth.roleAdmin')}</option><option value="operator">{t('auth.roleOperator')}</option><option value="viewer">{t('auth.roleViewer')}</option></select></td><td><StatusBadge status={user.enabled ? 'enabled' : 'disabled'} compact /></td><td>{user.last_login_at ? new Date(user.last_login_at).toLocaleString() : t('auth.never')}</td><td><div className="action-row wrap-actions">{user.enabled ? <button className="ghost-button" onClick={() => disable.mutate(user.id)}>{t('packages.disable')}</button> : <button className="primary-button" onClick={() => enable.mutate(user.id)}>{t('packages.enable')}</button>}<button className="ghost-button" onClick={() => resetKeys.mutate(user.id)}>{t('auth.resetRecoveryKeys')}</button></div></td></tr>)}</tbody></table>}
       </section>
       {[enable.error, disable.error, resetKeys.error, patchRole.error].find(Boolean) instanceof Error && <div className="error-state compact">{(([enable.error, disable.error, resetKeys.error, patchRole.error].find(Boolean)) as Error).message}</div>}
     </div>

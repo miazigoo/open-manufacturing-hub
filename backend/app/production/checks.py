@@ -24,7 +24,7 @@ from app.secrets.crypto import production_secret_key_error
 from app.secrets.models import Secret
 from app.secrets.redaction import collect_secret_references, raw_secret_warnings
 
-MIGRATION_HEAD = "0040_auth_user_role"
+MIGRATION_HEAD = "0041_retention_policy"
 
 
 async def database_revision(session: AsyncSession) -> str | None:

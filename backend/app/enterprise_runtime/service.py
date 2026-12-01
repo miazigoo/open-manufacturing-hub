@@ -420,6 +420,12 @@ async def archive_dlq(session: AsyncSession, item_id: UUID) -> DeadLetterQueueIt
     item = await get_dlq_or_404(session, item_id)
     item.archived = True
     item.archived_at = utcnow()
+    if item.queue_message_id is not None:
+        queue = await session.get(IntegrationQueueMessage, item.queue_message_id)
+        if queue is not None and queue.status == EnterpriseQueueStatus.DLQ:
+            queue.status = EnterpriseQueueStatus.ARCHIVED
+            queue.finished_at = queue.finished_at or item.archived_at
+            _clear_lock(queue)
     await session.flush()
     return item
 
@@ -656,7 +662,7 @@ async def monitor_summary(session: AsyncSession) -> dict[str, int]:
     result = await session.execute(select(IntegrationQueueMessage.status, func.count()).group_by(IntegrationQueueMessage.status))
     counts = {status.value if hasattr(status, "value") else str(status): count for status, count in result.all()}
     dlq_count = await session.scalar(select(func.count()).select_from(DeadLetterQueueItem).where(DeadLetterQueueItem.archived.is_(False)))
-    counts["dlq"] = int(dlq_count or counts.get("dlq", 0))
+    counts["dlq"] = int(dlq_count or 0)
     return counts
 
 

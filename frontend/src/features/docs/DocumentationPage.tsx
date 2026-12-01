@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { DocsSearch } from './DocsSearch';
 import { DocsSidebar } from './DocsSidebar';
@@ -6,7 +7,7 @@ import { LanguageSwitcher } from './LanguageSwitcher';
 import { DocsPrintButton } from './DocsPrintButton';
 import { DocsActionBar } from './DocsActionBar';
 import { DocsLessonNavigation } from './DocsLessonNavigation';
-import { findDocPage, getDocsBundle, pagePath } from './content';
+import { findDocPage, getRuDocsBundle, loadDocsBundle, pagePath } from './content';
 import { extractToc, MarkdownRenderer } from './MarkdownRenderer';
 import { useI18n } from '../../i18n/useI18n';
 
@@ -176,7 +177,16 @@ const copy = {
 };
 export function DocumentationPage() {
   const { language, setLanguage } = useI18n();
-  const bundle = getDocsBundle(language);
+  const [bundle, setBundle] = useState(() => getRuDocsBundle());
+  useEffect(() => {
+    let active = true;
+    loadDocsBundle(language).then((loaded) => {
+      if (active) setBundle(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, [language]);
   const texts = copy[language];
   const location = useLocation();
   const params = useParams();

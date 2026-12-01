@@ -47,12 +47,17 @@ async def test_queue_sorting_distinct_priority_and_created(client: AsyncClient, 
     # Check that payload_json is excluded in summary
     assert "payload_json" not in data_prio[0]
 
-    # 2. Test sorting by created_at
+    # 2. Test sorting by created_at (legacy default keeps payload_json, explicit include_payload=false omits it)
     res_created = await client.get("/api/queue?sort=created_at")
     assert res_created.status_code == 200
     data_created = res_created.json()
     ids_created = [d["id"] for d in data_created]
     assert ids_created.index(str(item_b.id)) < ids_created.index(str(item_a.id))
+    assert "payload_json" in data_created[0]
+
+    res_created_summary = await client.get("/api/queue?sort=created_at&include_payload=false")
+    assert res_created_summary.status_code == 200
+    assert "payload_json" not in res_created_summary.json()[0]
 
     # 3. Test single item get returns full payload
     res_single = await client.get(f"/api/queue/{item_a.id}")

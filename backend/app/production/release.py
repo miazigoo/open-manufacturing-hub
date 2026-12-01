@@ -98,7 +98,12 @@ async def doctor(session: AsyncSession) -> dict[str, Any]:
         "change_sets": await _count(session, ChangeSet),
         "secrets": await _count(session, Secret),
         "queue_messages": await _count(session, IntegrationQueueMessage),
-        "dlq_items": await _count(session, DeadLetterQueueItem),
+        "dlq_items": int(
+            await session.scalar(
+                select(func.count()).select_from(DeadLetterQueueItem).where(DeadLetterQueueItem.archived.is_(False))
+            )
+            or 0
+        ),
     }
     errors = sum(1 for item in items if item.status == "error")
     warnings = sum(1 for item in items if item.status == "warning")

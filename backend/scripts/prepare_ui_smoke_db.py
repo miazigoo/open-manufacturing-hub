@@ -52,9 +52,11 @@ from app.polling.models import PollingJob, PollingJobRun, SourceEventCursor  # n
 from app.printing.models import PrintJob, PrintJobLine, PrintJobLog, PrintPrinter  # noqa: F401
 from app.production.models import BackupRecord, ProductionState  # noqa: F401
 from app.resolvers.models import ResolverCacheEntry, ResolverDefinitionV2  # noqa: F401
+from app.retention.models import RetentionPolicy  # noqa: F401
 from app.secrets.models import Secret  # noqa: F401
 from app.test_console.models import SavedTestCase  # noqa: F401
 from app.workflows.models import Workflow  # noqa: F401
+import app.core.all_models  # noqa: F401
 
 
 async def upsert_connector(name: str, connector_type: str, direction: ConnectorDirection, config_json: dict[str, Any]) -> None:

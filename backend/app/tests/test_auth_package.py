@@ -164,6 +164,9 @@ async def test_auth_rbac_roles_and_last_admin_protection(client):
         assert (await viewer_client.post('/api/queue', json={'business_object': 'Order', 'operation': 'sync'})).status_code == 403
         assert (await viewer_client.get('/api/secrets')).status_code == 403
         assert (await viewer_client.post('/api/sql-console/query', json={'query': 'SELECT 1'})).status_code == 403
+        assert (await viewer_client.get('/api/retention/policy')).status_code == 200
+        assert (await viewer_client.put('/api/retention/policy', json={'enabled': True})).status_code == 403
+        assert (await viewer_client.post('/api/retention/cleanup')).status_code == 403
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as op_client:
         await login(op_client, 'op1', 'pw')
@@ -171,6 +174,8 @@ async def test_auth_rbac_roles_and_last_admin_protection(client):
         assert (await op_client.get('/api/auth/users')).status_code == 403
         assert (await op_client.post('/api/sql-console/query', json={'query': 'SELECT 1'})).status_code == 403
         assert (await op_client.post('/api/production/backups/db')).status_code == 403
+        assert (await op_client.put('/api/retention/policy', json={'enabled': True})).status_code == 403
+        assert (await op_client.post('/api/retention/cleanup')).status_code == 403
         assert (await op_client.get('/api/mock-onec/hs/omh/health')).status_code == 200
 
     unauth_mock = await client.post('/api/auth/logout')

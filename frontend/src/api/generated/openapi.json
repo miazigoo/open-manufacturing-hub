@@ -30933,6 +30933,558 @@
         "title": "ResolverType",
         "type": "string"
       },
+      "RetentionCleanupRequest": {
+        "properties": {
+          "artifacts_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifacts Retention Days"
+          },
+          "audit_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audit Retention Days"
+          },
+          "cleanup_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "all",
+                  "partial"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cleanup Mode"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "event_statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Statuses"
+          },
+          "events_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Events Retention Days"
+          },
+          "health_checks_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Checks Retention Days"
+          },
+          "preserve_pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preserve Pinned"
+          },
+          "queue_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Retention Days"
+          },
+          "scopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "expired",
+                    "events",
+                    "artifacts",
+                    "health_checks",
+                    "queue",
+                    "dlq_archived",
+                    "inbox",
+                    "audit"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scopes"
+          }
+        },
+        "title": "RetentionCleanupRequest",
+        "type": "object"
+      },
+      "RetentionPolicyRead": {
+        "properties": {
+          "artifacts_retention_days": {
+            "default": 30,
+            "title": "Artifacts Retention Days",
+            "type": "integer"
+          },
+          "audit_retention_days": {
+            "default": 180,
+            "title": "Audit Retention Days",
+            "type": "integer"
+          },
+          "auto_interval_hours": {
+            "default": 24,
+            "title": "Auto Interval Hours",
+            "type": "integer"
+          },
+          "clean_artifacts": {
+            "default": true,
+            "title": "Clean Artifacts",
+            "type": "boolean"
+          },
+          "clean_audit": {
+            "default": false,
+            "title": "Clean Audit",
+            "type": "boolean"
+          },
+          "clean_dlq_archived": {
+            "default": false,
+            "title": "Clean Dlq Archived",
+            "type": "boolean"
+          },
+          "clean_events": {
+            "default": true,
+            "title": "Clean Events",
+            "type": "boolean"
+          },
+          "clean_expired": {
+            "default": true,
+            "title": "Clean Expired",
+            "type": "boolean"
+          },
+          "clean_health_checks": {
+            "default": true,
+            "title": "Clean Health Checks",
+            "type": "boolean"
+          },
+          "clean_inbox": {
+            "default": true,
+            "title": "Clean Inbox",
+            "type": "boolean"
+          },
+          "clean_queue": {
+            "default": false,
+            "title": "Clean Queue",
+            "type": "boolean"
+          },
+          "cleanup_mode": {
+            "default": "partial",
+            "enum": [
+              "all",
+              "partial"
+            ],
+            "title": "Cleanup Mode",
+            "type": "string"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "event_statuses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Event Statuses",
+            "type": "array"
+          },
+          "events_retention_days": {
+            "default": 30,
+            "title": "Events Retention Days",
+            "type": "integer"
+          },
+          "health_checks_retention_days": {
+            "default": 7,
+            "title": "Health Checks Retention Days",
+            "type": "integer"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "last_run_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run Status"
+          },
+          "last_run_summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run Summary"
+          },
+          "last_run_trigger": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run Trigger"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "preserve_pinned": {
+            "default": true,
+            "title": "Preserve Pinned",
+            "type": "boolean"
+          },
+          "queue_retention_days": {
+            "default": 30,
+            "title": "Queue Retention Days",
+            "type": "integer"
+          },
+          "selected_scopes": {
+            "items": {
+              "enum": [
+                "expired",
+                "events",
+                "artifacts",
+                "health_checks",
+                "queue",
+                "dlq_archived",
+                "inbox",
+                "audit"
+              ],
+              "type": "string"
+            },
+            "title": "Selected Scopes",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "title": "RetentionPolicyRead",
+        "type": "object"
+      },
+      "RetentionPolicyUpdate": {
+        "properties": {
+          "artifacts_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifacts Retention Days"
+          },
+          "audit_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audit Retention Days"
+          },
+          "auto_interval_hours": {
+            "anyOf": [
+              {
+                "maximum": 720.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Interval Hours"
+          },
+          "clean_artifacts": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Artifacts"
+          },
+          "clean_audit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Audit"
+          },
+          "clean_dlq_archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Dlq Archived"
+          },
+          "clean_events": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Events"
+          },
+          "clean_expired": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Expired"
+          },
+          "clean_health_checks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Health Checks"
+          },
+          "clean_inbox": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Inbox"
+          },
+          "clean_queue": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Queue"
+          },
+          "cleanup_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "all",
+                  "partial"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cleanup Mode"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "event_statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Statuses"
+          },
+          "events_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Events Retention Days"
+          },
+          "health_checks_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Checks Retention Days"
+          },
+          "preserve_pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preserve Pinned"
+          },
+          "queue_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Retention Days"
+          }
+        },
+        "title": "RetentionPolicyUpdate",
+        "type": "object"
+      },
       "ReturnToPrintRequest": {
         "properties": {
           "from_sequence_no": {
@@ -58579,6 +59131,23 @@
     "/api/retention/cleanup": {
       "post": {
         "operationId": "cleanup_api_retention_cleanup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RetentionCleanupRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -58587,6 +59156,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Cleanup",
@@ -58595,9 +59174,245 @@
         ]
       }
     },
+    "/api/retention/policy": {
+      "get": {
+        "operationId": "get_policy_api_retention_policy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPolicyRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Policy",
+        "tags": [
+          "retention"
+        ]
+      },
+      "put": {
+        "operationId": "update_policy_api_retention_policy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionPolicyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPolicyRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Policy",
+        "tags": [
+          "retention"
+        ]
+      }
+    },
     "/api/retention/preview": {
       "get": {
         "operationId": "preview_api_retention_preview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cleanup_mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "all",
+                    "partial"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cleanup Mode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "expired",
+                      "events",
+                      "artifacts",
+                      "health_checks",
+                      "queue",
+                      "dlq_archived",
+                      "inbox",
+                      "audit"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scopes"
+            }
+          },
+          {
+            "in": "query",
+            "name": "events_retention_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3650,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Events Retention Days"
+            }
+          },
+          {
+            "in": "query",
+            "name": "artifacts_retention_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3650,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Artifacts Retention Days"
+            }
+          },
+          {
+            "in": "query",
+            "name": "health_checks_retention_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3650,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Health Checks Retention Days"
+            }
+          },
+          {
+            "in": "query",
+            "name": "queue_retention_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3650,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Queue Retention Days"
+            }
+          },
+          {
+            "in": "query",
+            "name": "audit_retention_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3650,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Audit Retention Days"
+            }
+          },
+          {
+            "in": "query",
+            "name": "event_statuses",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Statuses"
+            }
+          },
+          {
+            "in": "query",
+            "name": "preserve_pinned",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Preserve Pinned"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -58606,6 +59421,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Preview",

@@ -181,7 +181,7 @@ async def queue_counts(session: AsyncSession) -> dict[str, int]:
     result = await session.execute(select(IntegrationQueueMessage.status, func.count()).group_by(IntegrationQueueMessage.status))
     counts = {status.value if hasattr(status, "value") else str(status): int(count) for status, count in result.all()}
     dlq = await session.scalar(select(func.count()).select_from(DeadLetterQueueItem).where(DeadLetterQueueItem.archived.is_(False)))
-    counts["dlq"] = int(dlq or counts.get("dlq", 0))
+    counts["dlq"] = int(dlq or 0)
     for status in EnterpriseQueueStatus:
         counts.setdefault(status.value, 0)
     return counts

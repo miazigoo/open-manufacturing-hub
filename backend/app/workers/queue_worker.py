@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import logging
 import socket
+import time
 
 from app.health.readiness import worker_heartbeat_check
 
@@ -12,6 +13,7 @@ from app.core.config import get_settings
 from app.core.enums import HealthComponentType, HealthStatus
 from app.health.models import HealthCheck
 from app.integration_flows.models import IntegrationFlow  # noqa: F401
+from app.retention import service as retention_service
 from app.workers.runner import claim_once, execute_claimed, process_once
 
 logger = logging.getLogger("omh.worker.queue")
@@ -60,12 +62,29 @@ async def _healthcheck(worker: str) -> None:
             raise SystemExit(result["message"])
 
 
+async def _maybe_run_scheduled_retention() -> None:
+    try:
+        async with async_session() as session:
+            result = await retention_service.run_scheduled_cleanup_if_due(session)
+            await session.commit()
+            if result is not None:
+                deleted = result.get("deleted") or {}
+                logger.warning(
+                    "Scheduled retention cleanup completed: deleted_total=%s details=%s",
+                    deleted.get("total", 0),
+                    deleted,
+                )
+    except Exception as exc:
+        logger.exception("Scheduled retention cleanup failed: error=%s", exc)
+
+
 async def _loop(worker: str, limit: int, interval: float) -> None:
     logger.warning("Queue worker started: worker=%s batch_limit=%s interval=%ss", worker, limit, interval)
     try:
         await _heartbeat(worker, processed=0)
     except Exception as exc:
         logger.exception("Queue worker initial heartbeat failed: worker=%s error=%s", worker, exc)
+    last_retention_check = 0.0
     while True:
         try:
             processed = await _run_batch(worker, limit)
@@ -74,6 +93,10 @@ async def _loop(worker: str, limit: int, interval: float) -> None:
         except Exception as exc:
             logger.exception("Queue worker cycle failed: worker=%s error=%s", worker, exc)
             await _heartbeat(worker, processed=0, status=HealthStatus.WARNING)
+        now_monotonic = time.monotonic()
+        if now_monotonic - last_retention_check >= 60.0:
+            last_retention_check = now_monotonic
+            await _maybe_run_scheduled_retention()
         await asyncio.sleep(interval)
 
 

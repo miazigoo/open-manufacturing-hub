@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -25,60 +26,66 @@ class InboxField(BaseModel):
         return self
 
 
-class InboxTemplateCreate(BaseModel):
-    slug: str = Field(min_length=1, max_length=160, pattern=r"^[a-z0-9][a-z0-9_-]*$")
-    name: str = Field(min_length=1, max_length=255)
-    description: str | None = None
-    enabled: bool = True
-    input_mode: str = "json"
-    schema_json: dict[str, Any] = Field(default_factory=lambda: {"fields": []})
-    missing_policy: str = "reject"
-    storage_mode: str = "days"
-    storage_days: int = Field(default=30, ge=1, le=3650)
-    response_json: dict[str, Any] | None = None
-    auth_token: str | None = Field(default=None, max_length=255)
+# Preserve public/ORM attribute name `schema_json` without Pydantic v1 deprecation shadowing warnings.
+with warnings.catch_warnings():
+    warnings.filterwarnings(
+        "ignore",
+        message=r'Field name "schema_json" in ".*" shadows an attribute in parent "BaseModel"',
+        category=UserWarning,
+    )
 
-    @model_validator(mode="after")
-    def check_enums(self):
-        if self.input_mode not in INPUT_MODES:
-            raise ValueError(f"Unsupported input_mode: {self.input_mode}")
-        if self.missing_policy not in MISSING_POLICIES:
-            raise ValueError(f"Unsupported missing_policy: {self.missing_policy}")
-        if self.storage_mode not in STORAGE_MODES:
-            raise ValueError(f"Unsupported storage_mode: {self.storage_mode}")
-        return self
+    class InboxTemplateCreate(BaseModel):
+        slug: str = Field(min_length=1, max_length=160, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+        name: str = Field(min_length=1, max_length=255)
+        description: str | None = None
+        enabled: bool = True
+        input_mode: str = "json"
+        schema_json: dict[str, Any] = Field(default_factory=lambda: {"fields": []})
+        missing_policy: str = "reject"
+        storage_mode: str = "days"
+        storage_days: int = Field(default=30, ge=1, le=3650)
+        response_json: dict[str, Any] | None = None
+        auth_token: str | None = Field(default=None, max_length=255)
 
+        @model_validator(mode="after")
+        def check_enums(self):
+            if self.input_mode not in INPUT_MODES:
+                raise ValueError(f"Unsupported input_mode: {self.input_mode}")
+            if self.missing_policy not in MISSING_POLICIES:
+                raise ValueError(f"Unsupported missing_policy: {self.missing_policy}")
+            if self.storage_mode not in STORAGE_MODES:
+                raise ValueError(f"Unsupported storage_mode: {self.storage_mode}")
+            return self
 
-class InboxTemplatePatch(BaseModel):
-    slug: str | None = Field(default=None, min_length=1, max_length=160, pattern=r"^[a-z0-9][a-z0-9_-]*$")
-    name: str | None = Field(default=None, min_length=1, max_length=255)
-    description: str | None = None
-    enabled: bool | None = None
-    input_mode: str | None = None
-    schema_json: dict[str, Any] | None = None
-    missing_policy: str | None = None
-    storage_mode: str | None = None
-    storage_days: int | None = Field(default=None, ge=1, le=3650)
-    response_json: dict[str, Any] | None = None
-    auth_token: str | None = Field(default=None, max_length=255)
+    class InboxTemplatePatch(BaseModel):
+        slug: str | None = Field(default=None, min_length=1, max_length=160, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+        name: str | None = Field(default=None, min_length=1, max_length=255)
+        description: str | None = None
+        enabled: bool | None = None
+        input_mode: str | None = None
+        schema_json: dict[str, Any] | None = None
+        missing_policy: str | None = None
+        storage_mode: str | None = None
+        storage_days: int | None = Field(default=None, ge=1, le=3650)
+        response_json: dict[str, Any] | None = None
+        auth_token: str | None = Field(default=None, max_length=255)
 
+    class InboxTemplateRead(BaseModel):
+        id: UUID
+        slug: str
+        name: str
+        description: str | None
+        enabled: bool
+        input_mode: str
+        schema_json: dict[str, Any]
+        missing_policy: str
+        storage_mode: str
+        storage_days: int
+        response_json: dict[str, Any] | None
+        auth_token_set: bool
+        created_at: datetime
 
-class InboxTemplateRead(BaseModel):
-    id: UUID
-    slug: str
-    name: str
-    description: str | None
-    enabled: bool
-    input_mode: str
-    schema_json: dict[str, Any]
-    missing_policy: str
-    storage_mode: str
-    storage_days: int
-    response_json: dict[str, Any] | None
-    auth_token_set: bool
-    created_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
+        model_config = ConfigDict(from_attributes=True)
 
 
 class InboxRecordSummary(BaseModel):

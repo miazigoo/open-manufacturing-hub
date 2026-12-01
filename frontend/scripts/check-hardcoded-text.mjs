@@ -6,6 +6,7 @@ const ignored = [
   'src/i18n/dictionary.ts',
   'src/i18n/locales',
   'src/features/docs/content.ts',
+  'src/features/docs/translations.ts',
   'src/features/docs/onecContent.ts',
   'src/features/docs/DocsAssetRegistry.ts',
   'src/features/docs/DocsExampleRegistry.ts',

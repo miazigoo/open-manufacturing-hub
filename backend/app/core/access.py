@@ -45,7 +45,7 @@ def _rbac_denied_reason(method: str, path: str, role: str) -> str | None:
         return None
     if any(path.startswith(prefix) for prefix in ADMIN_ONLY_PREFIXES):
         return "Admin role required"
-    if method not in SAFE_METHODS and path.startswith("/api/packages"):
+    if method not in SAFE_METHODS and (path.startswith("/api/packages") or path.startswith("/api/retention")):
         return "Admin role required"
     if role == "viewer":
         if any(path.startswith(prefix) for prefix in ADMIN_READ_PREFIXES):

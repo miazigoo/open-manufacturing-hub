@@ -1523,187 +1523,27 @@ function buildBundle(language: Language, seeds: PackageSeed[]): DocsLanguageBund
   };
 }
 
-const localizedMarkdownHeadings: Record<'en' | 'zh', Record<string, string>> = {
-  en: {
-    '# Старт за 15 минут': '# Start in 15 minutes',
-    '# Что вы настроите в учебном сценарии': '# What you will build',
-    '# Глоссарий терминов для 1C': '# Glossary for 1C users',
-    '# Базовые понятия для пользователей 1C': '# Basic concepts for 1C users',
-    '# Создаём OData-подключение к 1С': '# Create OData Connection',
-    '# Проверяем OData-запрос в OData Master': '# Test OData in OData Master',
-    '# Ищем контрагента по ИНН': '# Find Contractor by INN',
-    '# Создаём входную точку для POST-запроса из 1С': '# Create inbound endpoint for 1C POST',
-    '# Читаем значения из входящего запроса': '# Read values from incoming request',
-    '# Первая выборка OData: контрагент по ИНН': '# First OData query: contractor by INN',
-    '# Вторая выборка OData: товар по артикулу': '# Second OData query: product by article',
-    '# Собираем целевой JSON': '# Build target JSON',
-    '# Отправляем JSON во внешний API': '# Send to external API',
-    '# Проверяем весь интеграционный поток': '# Test full flow',
-    '# Симптом: 1C вернула 401': '# Symptom: 1C returned 401',
-    '# Симптом: OData resource не найден': '# Symptom: OData resource not found',
-    '# Симптом: контрагент не найден по ИНН': '# Symptom: Contractor not found by INN',
-    '# Симптом: товар не найден по артикулу': '# Symptom: Product not found by article',
-    '# Симптом: target API вернул ошибку': '# Symptom: Target API returned error',
-    '# Симптом: XML не парсится': '# Symptom: XML parse failed',
-    '# Симптом: принтер недоступен': '# Symptom: Printer unavailable',
-    '# Симптом: событие попало в DLQ': '# Symptom: Event moved to DLQ',
-    '## Что вы настроите': '## What you will build',
-    '## Зачем это нужно': '## Why this matters',
-    '## Что нужно заранее': '## Before you start',
-    '## Пошаговая настройка': '## Step-by-step',
-    '## Пример значений': '## Example values',
-    '## Что должно получиться': '## What should happen',
-    '## Проверьте себя': '## Check yourself',
-    '## Частые ошибки': '## Common mistakes',
-    '## Следующий урок': '## Next lesson',
-    '## Что вы видите': '## What you see',
-    '## Что это означает': '## What it means',
-    '## Что проверить': '## What to check',
-    '## Как исправить': '## How to fix',
-    '## Где смотреть в OMH': '## Where to look in OMH',
-    '## Связанные страницы': '## Related pages',
-    '## Когда использовать': '## When to use',
-    '## Схема': '## Scheme',
-    '## URL endpoint': '## Endpoint URL',
-    '## Ответ для 1C': '## Response for 1C',
-    '## Ответ': '## Response',
-    '## Входящий JSON': '## Incoming JSON',
-    '## Итоговый JSON': '## Target JSON',
-    '## Таблица полей': '## Field table',
-    '## Таблица сопоставления полей': '## Field mapping table',
-    '## Необязательные transforms': '## Optional transforms',
-    '## Переменные': '## Variables',
-    '## Lookup контрагента по ИНН': '## Contractor lookup by INN',
-    '## Lookup товара по product_code': '## Product lookup by product_code',
-    '## Endpoint и режим': '## Endpoint and mode',
-    '## Как проверить, что XML не изменился': '## How to verify XML was not changed',
-    '## Пример XML': '## XML example',
-    '## Path к ИНН': '## Path to INN',
-    '## Подстановка contractor UUID': '## Inject contractor UUID',
-    '## Пример бизнес-ошибки 1C': '## 1C business error example',
-    '## Шаг': '## Step',
-    '## Целевой REST connector': '## Target REST connector',
-    '## Целевой JSON': '## Target JSON',
-    '## Вызов целевого HTTP-сервиса 1C': '## Target 1C HTTP service call',
-    '## Целевой HTTP-сервис 1C': '## Target 1C HTTP service',
-    '## Коннектор принтера': '## Printer connector',
-    '## Бизнес-правила': '## Business rules',
-    '## Целевой JSON для ветки DNP': '## Target JSON for DNP branch',
-    '## Целевой JSON для ветки PRINT': '## Target JSON for PRINT branch',
-  },
-  zh: {
-    '# Старт за 15 минут': '# 15 分钟开始',
-    '# Что вы настроите в учебном сценарии': '# 你将构建什么',
-    '# Глоссарий терминов для 1C': '# 1C 用户术语表',
-    '# Базовые понятия для пользователей 1C': '# 面向 1C 用户的基础概念',
-    '# Создаём OData-подключение к 1С': '# 创建 OData Connection',
-    '# Проверяем OData-запрос в OData Master': '# 在 OData Master 中测试 OData',
-    '# Ищем контрагента по ИНН': '# 按 INN 查找客户',
-    '# Создаём входную точку для POST-запроса из 1С': '# 为 1C POST 创建入站 endpoint',
-    '# Читаем значения из входящего запроса': '# 从入站请求读取值',
-    '# Первая выборка OData: контрагент по ИНН': '# 第一个 OData 查询：按 INN 查找客户',
-    '# Вторая выборка OData: товар по артикулу': '# 第二个 OData 查询：按货号查找商品',
-    '# Собираем целевой JSON': '# 组装 target JSON',
-    '# Отправляем JSON во внешний API': '# 发送到外部 API',
-    '# Проверяем весь интеграционный поток': '# 测试完整 flow',
-    '# Симптом: 1C вернула 401': '# 症状：1C 返回 401',
-    '# Симптом: OData resource не найден': '# 症状：找不到 OData resource',
-    '# Симптом: контрагент не найден по ИНН': '# 症状：按 INN 找不到客户',
-    '# Симптом: товар не найден по артикулу': '# 症状：按货号找不到商品',
-    '# Симптом: target API вернул ошибку': '# 症状：target API 返回错误',
-    '# Симптом: XML не парсится': '# 症状：XML 解析失败',
-    '# Симптом: принтер недоступен': '# 症状：打印机不可用',
-    '# Симптом: событие попало в DLQ': '# 症状：事件进入 DLQ',
-    '## Что вы настроите': '## 你将构建什么',
-    '## Зачем это нужно': '## 为什么重要',
-    '## Что нужно заранее': '## 开始之前',
-    '## Пошаговая настройка': '## 分步设置',
-    '## Пример значений': '## 示例值',
-    '## Что должно получиться': '## 应该看到什么',
-    '## Проверьте себя': '## 自我检查',
-    '## Частые ошибки': '## 常见错误',
-    '## Следующий урок': '## 下一课',
-    '## Что вы видите': '## 你会看到什么',
-    '## Что это означает': '## 这意味着什么',
-    '## Что проверить': '## 需要检查什么',
-    '## Как исправить': '## 如何修复',
-    '## Где смотреть в OMH': '## 在 OMH 哪里查看',
-    '## Связанные страницы': '## 相关页面',
-    '## Когда использовать': '## 何时使用',
-    '## Схема': '## 方案',
-    '## URL endpoint': '## Endpoint URL',
-    '## Ответ для 1C': '## 给 1C 的响应',
-    '## Ответ': '## 响应',
-    '## Входящий JSON': '## 入站 JSON',
-    '## Итоговый JSON': '## Target JSON',
-    '## Таблица полей': '## 字段表',
-    '## Таблица сопоставления полей': '## 字段映射表',
-    '## Необязательные transforms': '## 可选 transforms',
-    '## Переменные': '## 变量',
-    '## Lookup контрагента по ИНН': '## 按 INN 查找客户',
-    '## Lookup товара по product_code': '## 按 product_code 查找商品',
-    '## Endpoint и режим': '## Endpoint 与模式',
-    '## Как проверить, что XML не изменился': '## 如何验证 XML 未被修改',
-    '## Пример XML': '## XML 示例',
-    '## Path к ИНН': '## INN path',
-    '## Подстановка contractor UUID': '## 注入 contractor UUID',
-    '## Пример бизнес-ошибки 1C': '## 1C 业务错误示例',
-    '## Шаг': '## 步骤',
-    '## Целевой REST connector': '## 目标 REST connector',
-    '## Целевой JSON': '## Target JSON',
-    '## Вызов целевого HTTP-сервиса 1C': '## 调用目标 1C HTTP 服务',
-    '## Целевой HTTP-сервис 1C': '## 目标 1C HTTP 服务',
-    '## Коннектор принтера': '## 打印机 connector',
-    '## Бизнес-правила': '## 业务规则',
-    '## Целевой JSON для ветки DNP': '## DNP 分支的 target JSON',
-    '## Целевой JSON для ветки PRINT': '## PRINT 分支的 target JSON',
-  },
+export const DOCS_TRANSLATION_PREFIX: Record<'en' | 'zh', string> = {
+  en: 'Translation in progress. This page follows the Russian original and will be expanded with implementation-specific screenshots.',
+  zh: '翻译正在进行中。本页保留与俄文原版相同的结构，后续会补充完整截图和本地化说明。',
 };
-
-function localizeMarkdown(markdown: string, language: 'en' | 'zh') {
-  const headings = localizedMarkdownHeadings[language];
-  return markdown.split('\n').map((line) => headings[line] ?? line).join('\n');
-}
-
-function translateSeeds(language: 'en' | 'zh'): PackageSeed[] {
-  const prefix = language === 'en'
-    ? 'Translation in progress. This page follows the Russian original and will be expanded with implementation-specific screenshots.'
-    : '翻译正在进行中。本页保留与俄文原版相同的结构，后续会补充完整截图和本地化说明。';
-  const titleMap: Record<string, string> = language === 'en' ? {
-    'Быстрый старт': 'Quick Start', 'Основа продукта': 'Product basics', 'Что такое OMH': 'What is OMH', 'Основные понятия': 'Core concepts', 'Как выбрать сценарий интеграции': 'Choose an integration scenario', 'Готовность паттернов': 'Pattern readiness', 'Почему wizard, а не workflow': 'Why wizard, not workflow', 'Обзор 1C': '1C Overview', 'Обзор 1C Package': '1C Package overview', 'Настройка 1C': '1C Setup', '1C Connector Setup': '1C Connector Setup', 'Secrets и static token': 'Secrets and static token', 'Инструменты 1C': '1C Tools', '1C Connector': '1C Connector', 'OData Master': 'OData Master', 'XML Tools': 'XML Tools', '1C Cockpit': '1C Cockpit', 'Visual Flow Builder для 1C': 'Visual Flow Builder for 1C', 'Практические сценарии 1C': 'Practical 1C scenarios', '1C -> внешний API / сайт': '1C -> External API / site', '1C POST -> две OData выборки -> JSON -> endpoint': '1C POST -> two OData lookups -> JSON -> endpoint', '1C XML -> OMH -> 1C raw forwarding': '1C XML -> OMH -> 1C raw forwarding', '1C XML + INN lookup': '1C XML + INN lookup', '1C -> принтер': '1C -> Printer', 'Website/API -> 1C': 'Website/API -> 1C', '1C OData polling -> target system': '1C OData polling -> target system', 'WMS/API -> OMH -> 1C': 'WMS/API -> OMH -> 1C', 'Ошибки, Timeline и очередь': 'Errors, Timeline and queue', 'Ошибки 1C, Timeline и Artifacts': '1C errors, Timeline and Artifacts', 'Queue, Retry и DLQ для 1C': 'Queue, Retry and DLQ for 1C', 'Примеры 1C': '1C Examples', '1C → внешний API': '1C -> External API', 'Сайт/API → 1C': 'Website/API -> 1C', '1C XML → 1C': '1C XML -> 1C', '1C → принтер': '1C -> Printer', 'Ошибки и диагностика': 'Errors and diagnostics', 'Ошибки и Timeline': 'Errors and Timeline', 'Частые проблемы 1C': '1C Troubleshooting', 'Печать': 'Printing', 'Printer Overview': 'Printer Overview', 'ZPL печать': 'ZPL printing', 'Ошибки принтера': 'Printer troubleshooting', 'Авторизация': 'Auth', 'Включение авторизации': 'Enable Auth', 'Пользователи': 'Users', 'Recovery keys': 'Recovery keys', 'Secrets Store': 'Secrets Store', 'Что такое Secrets Store': 'What is Secrets Store', 'Использование secret в connector': 'Use secret in connector', 'Пакеты': 'Packages', 'Старт за 15 минут': 'Start in 15 minutes', 'Что вы настроите в учебном сценарии': 'What you will build', 'Глоссарий терминов для 1C': 'Glossary for 1C users', 'Глубокий курс OData': 'Deep OData course', 'Что такое OData в 1C и зачем оно OMH': 'What OData is in 1C and why OMH needs it', 'Создание нескольких OData-подключений': 'Create multiple OData connections', 'Как выбрать OData-подключение в интеграционном потоке': 'Select an OData connection in a flow', 'Как строить $filter': 'Build $filter', '$select, $top и $orderby': '$select, $top and $orderby', 'Как использовать результат OData дальше': 'Use OData results in later steps', 'Пустой результат OData: диагностика': 'Debug empty OData results', 'Артефакты OData в Timeline': 'OData artifacts in Timeline', 'Базовые понятия для пользователя 1C': 'Basic concepts for 1C users', 'Создаём OData-подключение к 1С': 'Create OData Connection', 'Проверяем OData-запрос в OData Master': 'Test OData in OData Master', 'Ищем контрагента по ИНН': 'Find Contractor by INN', 'Создаём входную точку для POST-запроса из 1С': 'Create inbound endpoint for 1C POST', 'Читаем значения из входящего запроса': 'Read values from incoming request', 'Первая выборка OData: контрагент по ИНН': 'First OData query: contractor by INN', 'Вторая выборка OData: товар по артикулу': 'Second OData query: product by article', 'Собираем целевой JSON': 'Build target JSON', 'Отправляем JSON во внешний API': 'Send to external API', 'Настраиваем полный обмен: 1С POST → две OData выборки → JSON → endpoint': 'Configure the full exchange: 1C POST → two OData lookups → JSON → endpoint', 'Проверяем весь интеграционный поток': 'Test full flow'
-  } : {
-    'Быстрый старт': '快速开始', 'Основа продукта': '产品基础', 'Что такое OMH': '什么是 OMH', 'Основные понятия': '核心概念', 'Как выбрать сценарий интеграции': '选择集成场景', 'Готовность паттернов': '模式就绪度', 'Почему wizard, а не workflow': '为什么使用向导而不是工作流', 'Обзор 1C': '1C 概览', 'Обзор 1C Package': '1C 软件包概览', 'Настройка 1C': '1C 设置', '1C Connector Setup': '1C 连接器设置', 'Secrets и static token': '密钥和静态令牌', 'Инструменты 1C': '1C 工具', '1C Connector': '1C 连接器', 'OData Master': 'OData Master', 'XML Tools': 'XML 工具', '1C Cockpit': '1C 驾驶舱', 'Visual Flow Builder для 1C': '1C 可视化流程构建器', 'Практические сценарии 1C': '1C 实战场景', '1C -> внешний API / сайт': '1C -> 外部 API / 网站', '1C POST -> две OData выборки -> JSON -> endpoint': '1C POST -> 两次 OData 查询 -> JSON -> 端点', '1C XML -> OMH -> 1C raw forwarding': '1C XML -> OMH -> 1C 原样转发', '1C XML + INN lookup': '1C XML + INN 查询', '1C -> принтер': '1C -> 打印机', 'Website/API -> 1C': '网站/API -> 1C', '1C OData polling -> target system': '1C OData 轮询 -> 目标系统', 'WMS/API -> OMH -> 1C': 'WMS/API -> OMH -> 1C', 'Ошибки, Timeline и очередь': '错误、时间线和队列', 'Ошибки 1C, Timeline и Artifacts': '1C 错误、时间线和工件', 'Queue, Retry и DLQ для 1C': '1C 队列、重试和 DLQ', 'Примеры 1C': '1C 示例', '1C → внешний API': '1C → 外部 API', 'Сайт/API → 1C': '网站/API → 1C', '1C XML → 1C': '1C XML → 1C', '1C → принтер': '1C → 打印机', 'Ошибки и диагностика': '错误与诊断', 'Ошибки и Timeline': '错误与时间线', 'Частые проблемы 1C': '1C 常见问题', 'Печать': '打印', 'Printer Overview': '打印概览', 'ZPL печать': 'ZPL 打印', 'Ошибки принтера': '打印机错误', 'Авторизация': '认证', 'Включение авторизации': '启用认证', 'Пользователи': '用户', 'Recovery keys': '恢复密钥', 'Secrets Store': '密钥库', 'Что такое Secrets Store': '什么是密钥库', 'Использование secret в connector': '在连接器中使用密钥', 'Пакеты': '软件包', 'Старт за 15 минут': '15 分钟开始', 'Что вы настроите в учебном сценарии': '你将构建什么', 'Глоссарий терминов для 1C': '1C 用户术语表', 'Глубокий курс OData': 'OData 深度课程', 'Что такое OData в 1C и зачем оно OMH': '1C 中的 OData 以及 OMH 为什么需要它', 'Создание нескольких OData-подключений': '创建多个 OData 连接', 'Как выбрать OData-подключение в интеграционном потоке': '在流程中选择 OData 连接', 'Как строить $filter': '构建 $filter', '$select, $top и $orderby': '$select、$top 和 $orderby', 'Как использовать результат OData дальше': '在后续步骤中使用 OData 结果', 'Пустой результат OData: диагностика': '调试空 OData 结果', 'Артефакты OData в Timeline': 'Timeline 中的 OData 工件', 'Базовые понятия для пользователя 1C': '面向 1C 用户的基础概念', 'Создаём OData-подключение к 1С': '创建 OData Connection', 'Проверяем OData-запрос в OData Master': '在 OData Master 中测试 OData', 'Ищем контрагента по ИНН': '按 INN 查找客户', 'Создаём входную точку для POST-запроса из 1С': '为 1C POST 创建入站 endpoint', 'Читаем значения из входящего запроса': '从入站请求读取值', 'Первая выборка OData: контрагент по ИНН': '第一个 OData 查询：按 INN 查找客户', 'Вторая выборка OData: товар по артикулу': '第二个 OData 查询：按货号查找商品', 'Собираем целевой JSON': '组装 target JSON', 'Отправляем JSON во внешний API': '发送到外部 API', 'Настраиваем полный обмен: 1С POST → две OData выборки → JSON → endpoint': '配置完整交换：1C POST → 两次 OData 查询 → JSON → endpoint', 'Проверяем весь интеграционный поток': '测试完整 flow'
-  };
-  return ruSeeds.map((pkg) => ({
-    ...pkg,
-    title: titleMap[pkg.title] ?? pkg.title,
-    description: `${prefix} ${pkg.description}`,
-    sections: pkg.sections.map((section) => ({
-      ...section,
-      title: titleMap[section.title] ?? section.title,
-      description: section.description,
-      pages: section.pages.map((page) => ({
-        ...page,
-        title: titleMap[page.title] ?? page.title,
-        description: page.description,
-        markdown: `# ${titleMap[page.title] ?? page.title}\n\n> ${prefix}\n\n${localizeMarkdown(page.markdown.replace(/^# .+\n\n/, ''), language)}`,
-      })),
-    })),
-  }));
-}
 
 const bundleCache = new Map<Language, DocsLanguageBundle>();
 
-export function getDocsBundle(language: Language): DocsLanguageBundle {
+export function getRuDocsBundle(): DocsLanguageBundle {
+  const cached = bundleCache.get('ru');
+  if (cached) return cached;
+  const bundle = buildBundle('ru', ruSeeds);
+  bundleCache.set('ru', bundle);
+  return bundle;
+}
+
+export async function loadDocsBundle(language: Language): Promise<DocsLanguageBundle> {
+  if (language === 'ru') return getRuDocsBundle();
   const cached = bundleCache.get(language);
   if (cached) return cached;
-
-  let bundle: DocsLanguageBundle;
-  if (language === 'ru') {
-    bundle = buildBundle('ru', ruSeeds);
-  } else {
-    bundle = buildBundle(language, translateSeeds(language));
-  }
+  const { translateDocsSeeds } = await import('./translations');
+  const bundle = buildBundle(language, translateDocsSeeds(language, ruSeeds));
   bundleCache.set(language, bundle);
   return bundle;
 }
