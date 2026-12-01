@@ -16,8 +16,15 @@ from app.core.errors import BadRequestError
 router = APIRouter(prefix="/api/sql-console", tags=["sql-console"])
 
 FORBIDDEN_RE = re.compile(
-    r"\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|call|execute|copy|vacuum|analyze|comment|set|reset|listen|notify|unlisten|do|lock)\b",
+    r"\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|call|execute|copy|vacuum|analyze|comment|set|reset|listen|notify|unlisten|do|lock|into)\b",
     re.IGNORECASE,
+)
+SENSITIVE_OR_SIDE_EFFECT_RE = re.compile(
+    r"\b(secrets|auth_users|auth_sessions|auth_recovery_keys|pg_read_file|pg_read_binary_file|pg_ls_dir|lo_import|lo_export|lo_get|lo_put|pg_sleep|dblink|pg_terminate_backend|pg_cancel_backend)\b",
+    re.IGNORECASE,
+)
+SQL_TOKEN_RE = re.compile(
+    r"--[^\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|[^-'\"/]+|.",
 )
 DEFAULT_LIMIT = 200
 MAX_LIMIT = 1000
@@ -37,27 +44,51 @@ class SqlQueryResponse(BaseModel):
     elapsed_ms: int
 
 
+def _strip_comments_and_mask_literals(query: str) -> tuple[str, str]:
+    executable_parts: list[str] = []
+    scan_parts: list[str] = []
+    for match in SQL_TOKEN_RE.finditer(query):
+        token = match.group(0)
+        if token.startswith("--") or token.startswith("/*"):
+            executable_parts.append(" ")
+            scan_parts.append(" ")
+        elif token.startswith("'"):
+            executable_parts.append(token)
+            scan_parts.append("''")
+        else:
+            executable_parts.append(token)
+            scan_parts.append(token)
+    return "".join(executable_parts), "".join(scan_parts)
+
+
 def validate_query(query: str) -> str:
-    cleaned = query.strip().rstrip(";").strip()
+    if "/*" in query and "*/" not in query[query.index("/*") + 2 :]:
+        raise BadRequestError("Незакрытый SQL-комментарий.")
+    executable, masked = _strip_comments_and_mask_literals(query)
+    cleaned = executable.strip().rstrip(";").strip()
+    masked_cleaned = masked.strip().rstrip(";").strip()
     if not cleaned:
         raise BadRequestError("Пустой запрос.")
-    if ";" in cleaned:
+    if ";" in masked_cleaned:
         raise BadRequestError("Разрешен только один запрос за раз (без точки с запятой в середине).")
-    first_word = cleaned.split(None, 1)[0].lower()
+    first_word = masked_cleaned.split(None, 1)[0].lower()
     if first_word not in {"select", "with", "values", "table", "show"}:
         raise BadRequestError("SQL-консоль только для чтения: разрешены SELECT-запросы.")
     if first_word == "show":
         raise BadRequestError("SHOW не поддерживается, используйте SELECT.")
-    match = FORBIDDEN_RE.search(cleaned)
+    match = FORBIDDEN_RE.search(masked_cleaned)
     if match:
         raise BadRequestError(f"Запрещенное слово в запросе только для чтения: {match.group(0).upper()}. Разрешен только SELECT.")
+    sensitive = SENSITIVE_OR_SIDE_EFFECT_RE.search(masked_cleaned)
+    if sensitive:
+        raise BadRequestError(f"Доступ к {sensitive.group(0)} в SQL-консоли запрещен.")
     return cleaned
 
 
 @router.post("/query", response_model=SqlQueryResponse)
 async def run_query(payload: SqlQueryRequest, session: AsyncSession = Depends(get_session)):
     query = validate_query(payload.query)
-    wrapped = f"SELECT * FROM ({query}) AS omh_sql_console LIMIT {int(payload.limit) + 1}"
+    wrapped = f"SELECT * FROM (\n{query}\n) AS omh_sql_console LIMIT {int(payload.limit) + 1}"
     started = time.monotonic()
     try:
         bind = session.bind

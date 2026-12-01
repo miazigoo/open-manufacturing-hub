@@ -72,8 +72,13 @@ export function EventTimelinePage() {
   }, [selectedStep, selectedArtifactId]);
 
   useEffect(() => {
-    if (selectedStep?.artifacts.length && !selectedArtifactId) {
-      setSelectedArtifactId(selectedStep.artifacts[0].id);
+    const artifacts = selectedStep?.artifacts ?? [];
+    if (!artifacts.length) {
+      if (selectedArtifactId !== null) setSelectedArtifactId(null);
+      return;
+    }
+    if (!selectedArtifactId || !artifacts.some((artifact) => artifact.id === selectedArtifactId)) {
+      setSelectedArtifactId(artifacts[0].id);
     }
   }, [selectedStep, selectedArtifactId]);
 
@@ -153,11 +158,17 @@ export function EventTimelinePage() {
           )}
           {pages.isFetchNextPageError && <ErrorState error={pages.error} />}
           {selectedRun && (
-            <ReplayActions key={selectedArtifact?.id ?? selectedRun.id}
+            <ReplayActions
+              key={event.id}
               eventId={event.id}
               selectedRun={selectedRun}
               selectedStep={selectedStep}
               selectedArtifact={selectedArtifact}
+              onReplayCreated={() => {
+                setSelectedRunId(null);
+                setSelectedStepId(null);
+                setSelectedArtifactId(null);
+              }}
             />
           )}
         </aside>
@@ -231,9 +242,9 @@ export function EventTimelinePage() {
                         </div>
                       )}
                       <div className="artifact-quick-grid">
-                        {externalErrorArtifact && <ArtifactViewer key={selectedArtifact?.id} artifact={externalErrorArtifact} />}
-                        {requestArtifact && <ArtifactViewer key={selectedArtifact?.id} artifact={requestArtifact} />}
-                        {responseArtifact && <ArtifactViewer key={selectedArtifact?.id} artifact={responseArtifact} />}
+                        {externalErrorArtifact && <ArtifactViewer key={externalErrorArtifact.id} artifact={externalErrorArtifact} />}
+                        {requestArtifact && <ArtifactViewer key={requestArtifact.id} artifact={requestArtifact} />}
+                        {responseArtifact && <ArtifactViewer key={responseArtifact.id} artifact={responseArtifact} />}
                       </div>
                       {selectedErrorHelp && (
                         <div className="timeline-help-card">

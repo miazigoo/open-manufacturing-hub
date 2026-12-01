@@ -20,10 +20,11 @@ from app.packages.compatibility import validate_compatibility
 from app.production import backups
 from app.production.schemas import ProductionCheck
 from app.resolvers.models import ResolverDefinitionV2
+from app.secrets.crypto import production_secret_key_error
 from app.secrets.models import Secret
 from app.secrets.redaction import collect_secret_references, raw_secret_warnings
 
-MIGRATION_HEAD = "0039_event_journal_indexes"
+MIGRATION_HEAD = "0040_auth_user_role"
 
 
 async def database_revision(session: AsyncSession) -> str | None:
@@ -160,10 +161,10 @@ async def _promotion_checks(session: AsyncSession) -> list[ProductionCheck]:
 async def _secret_checks(session: AsyncSession) -> list[ProductionCheck]:
     checks: list[ProductionCheck] = []
     settings = get_settings()
-    production_mode = settings.app_env.lower() in {"production", "prod"}
-    if production_mode and not settings.secret_key:
-        checks.append(ProductionCheck(name="Secrets encryption key", status="error", message="OMH_SECRET_KEY is required in production."))
-    elif not settings.secret_key:
+    if secret_error := production_secret_key_error(settings):
+        message = f"{secret_error}." if not secret_error.endswith(".") else secret_error
+        checks.append(ProductionCheck(name="Secrets encryption key", status="error", message=message))
+    elif not (settings.secret_key or "").strip():
         checks.append(ProductionCheck(name="Secrets encryption key", status="warning", message="OMH_SECRET_KEY is not set; development fallback key is active."))
     else:
         checks.append(ProductionCheck(name="Secrets encryption key", status="ok", message="OMH_SECRET_KEY is configured."))

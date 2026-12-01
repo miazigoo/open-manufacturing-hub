@@ -1,9 +1,12 @@
 import { request } from './client';
 
+export type AuthRole = 'admin' | 'operator' | 'viewer';
+
 export interface AuthUser {
   id: string;
   username: string;
   display_name: string | null;
+  role?: AuthRole;
   enabled: boolean;
   created_at: string;
   updated_at: string;
@@ -42,6 +45,7 @@ export interface UserCreated {
   id: string;
   username: string;
   display_name: string | null;
+  role?: AuthRole;
   recovery_keys: string[];
 }
 
@@ -49,11 +53,13 @@ export interface UserCreatePayload {
   username: string;
   display_name?: string | null;
   password: string;
+  role?: AuthRole;
 }
 
 export interface UserPatchPayload {
   username?: string;
   display_name?: string | null;
+  role?: AuthRole;
   enabled?: boolean;
 }
 

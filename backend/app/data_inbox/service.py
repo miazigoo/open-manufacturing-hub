@@ -386,6 +386,38 @@ async def _log_inbox_event(
 # --- records management ---
 
 
+def _normalize_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def _record_filters(
+    *,
+    template_id: UUID | None = None,
+    status: str | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    search: str | None = None,
+) -> list[Any]:
+    filters: list[Any] = []
+    if template_id is not None:
+        filters.append(InboxRecord.template_id == template_id)
+    if status:
+        filters.append(InboxRecord.status == status)
+    normalized_from = _normalize_utc(date_from)
+    normalized_to = _normalize_utc(date_to)
+    if normalized_from is not None:
+        filters.append(InboxRecord.created_at >= normalized_from)
+    if normalized_to is not None:
+        filters.append(InboxRecord.created_at <= normalized_to)
+    if search:
+        filters.append(func.cast(InboxRecord.fields_json, db_string()).ilike(f"%{search}%"))
+    return filters
+
+
 async def list_records(
     session: AsyncSession,
     *,
@@ -399,23 +431,51 @@ async def list_records(
 ) -> tuple[list[InboxRecord], int]:
     query = select(InboxRecord)
     count_query = select(func.count()).select_from(InboxRecord)
-    filters = []
-    if template_id is not None:
-        filters.append(InboxRecord.template_id == template_id)
-    if status:
-        filters.append(InboxRecord.status == status)
-    if date_from is not None:
-        filters.append(InboxRecord.created_at >= date_from)
-    if date_to is not None:
-        filters.append(InboxRecord.created_at <= date_to)
-    if search:
-        filters.append(func.cast(InboxRecord.fields_json, db_string()).ilike(f"%{search}%"))
-    for condition in filters:
+    for condition in _record_filters(
+        template_id=template_id,
+        status=status,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+    ):
         query = query.where(condition)
         count_query = count_query.where(condition)
     total = (await session.execute(count_query)).scalar_one()
-    result = await session.execute(query.order_by(InboxRecord.created_at.desc()).limit(min(limit, 500)).offset(offset))
+    result = await session.execute(
+        query.order_by(InboxRecord.created_at.desc(), InboxRecord.id.desc()).limit(min(limit, 500)).offset(offset)
+    )
     return list(result.scalars().all()), total
+
+
+async def list_records_keyset_batch(
+    session: AsyncSession,
+    *,
+    template_id: UUID | None = None,
+    status: str | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    search: str | None = None,
+    after_created_at: datetime | None = None,
+    after_id: UUID | None = None,
+    limit: int = 250,
+) -> list[InboxRecord]:
+    from sqlalchemy import tuple_
+
+    query = select(InboxRecord)
+    for condition in _record_filters(
+        template_id=template_id,
+        status=status,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+    ):
+        query = query.where(condition)
+    if after_created_at is not None and after_id is not None:
+        query = query.where(tuple_(InboxRecord.created_at, InboxRecord.id) < (after_created_at, after_id))
+    result = await session.execute(
+        query.order_by(InboxRecord.created_at.desc(), InboxRecord.id.desc()).limit(min(limit, 500))
+    )
+    return list(result.scalars().all())
 
 
 def db_string():

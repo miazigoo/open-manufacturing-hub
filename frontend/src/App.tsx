@@ -1,10 +1,8 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
-import { LoadingState } from './components/LoadingState';
 import { RouteScrollManager } from './components/RouteScrollManager';
 import { PackageGate } from './components/product/PackageGate';
-import { useT } from './i18n/useI18n';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const EventJournalPage = lazy(() => import('./pages/EventJournalPage').then((m) => ({ default: m.EventJournalPage })));
@@ -97,7 +95,7 @@ function printer(element: React.ReactNode) {
 
 export function App() {
   return (
-    <Suspense fallback={<PageLoading />}>
+    <>
       <RouteScrollManager />
       <Routes>
         <Route element={<Layout />}>
@@ -189,11 +187,6 @@ export function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
-    </Suspense>
+    </>
   );
-}
-
-function PageLoading() {
-  const t = useT();
-  return <LoadingState label={t('common.loadingPage')} />;
 }

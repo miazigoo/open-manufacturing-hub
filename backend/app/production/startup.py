@@ -13,6 +13,7 @@ from app.packages.models import InstalledPackage
 from app.production import backups
 from app.packages_auth.models import AuthUser
 from app.production.checks import database_revision
+from app.secrets.crypto import production_secret_key_error
 
 logger = logging.getLogger("omh.production.startup")
 
@@ -20,8 +21,8 @@ logger = logging.getLogger("omh.production.startup")
 async def log_startup_banner(session: AsyncSession) -> None:
     settings = get_settings()
     production_mode = settings.app_env.lower() in {"production", "prod"}
-    if production_mode and not settings.secret_key:
-        raise RuntimeError("OMH_SECRET_KEY is required when APP_ENV=production")
+    if error := production_secret_key_error(settings):
+        raise RuntimeError(error)
 
     postgres_password = os.getenv("POSTGRES_PASSWORD", "")
     if production_mode and postgres_password in {"change-me", "change-me-long-random-db-password"}:

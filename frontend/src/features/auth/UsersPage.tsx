@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { authApi, type UserCreated } from '../../api/auth';
+import { authApi, type AuthRole, type UserCreated } from '../../api/auth';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
@@ -15,17 +15,24 @@ export function UsersPage() {
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [role, setRole] = useState<AuthRole>('operator');
   const [keys, setKeys] = useState<UserCreated | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['auth-users'] });
   const create = useMutation({
-    mutationFn: () => authApi.createUser({ username, display_name: displayName || null, password }),
+    mutationFn: () => authApi.createUser({ username, display_name: displayName || null, password, role }),
     onSuccess: (data) => {
       setKeys(data);
       setUsername('');
       setDisplayName('');
       setPassword('');
+      setRole('operator');
       refresh();
     },
+  });
+  const patchRole = useMutation({
+    mutationFn: ({ userId, nextRole }: { userId: string; nextRole: AuthRole }) =>
+      authApi.patchUser(userId, { role: nextRole }),
+    onSuccess: refresh,
   });
   const enable = useMutation({ mutationFn: authApi.enableUser, onSuccess: refresh });
   const disable = useMutation({ mutationFn: authApi.disableUser, onSuccess: refresh });
@@ -60,6 +67,13 @@ export function UsersPage() {
           <label>{t('auth.username')}<input value={username} onChange={(event) => setUsername(event.target.value)} required /></label>
           <label>{t('auth.displayName')}<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></label>
           <label>{t('auth.password')}<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+          <label>Role
+            <select value={role} onChange={(event) => setRole(event.target.value as AuthRole)}>
+              <option value="operator">operator</option>
+              <option value="viewer">viewer</option>
+              <option value="admin">admin</option>
+            </select>
+          </label>
           <button className="primary-button" disabled={create.isPending}>{t('auth.createUser')}</button>
           {create.error instanceof Error && <div className="error-state compact">{create.error.message}</div>}
         </form>
@@ -67,9 +81,9 @@ export function UsersPage() {
       </section>
       <section className="panel table-panel">
         <div className="panel-toolbar"><h2>{t('nav.users')}</h2><span className="microcopy">{users.data?.length ?? 0}</span></div>
-        {(users.data ?? []).length === 0 ? <EmptyState title={t('auth.noUsers')} detail={t('auth.noUsersDetail')} /> : <table><thead><tr><th>{t('auth.user')}</th><th>{t('common.labels.status')}</th><th>{t('auth.lastLogin')}</th><th>{t('common.labels.actions')}</th></tr></thead><tbody>{users.data?.map((user) => <tr key={user.id}><td><strong>{user.display_name || user.username}</strong><small>{user.username}</small></td><td><StatusBadge status={user.enabled ? 'enabled' : 'disabled'} compact /></td><td>{user.last_login_at ? new Date(user.last_login_at).toLocaleString() : t('auth.never')}</td><td><div className="action-row wrap-actions">{user.enabled ? <button className="ghost-button" onClick={() => disable.mutate(user.id)}>{t('packages.disable')}</button> : <button className="primary-button" onClick={() => enable.mutate(user.id)}>{t('packages.enable')}</button>}<button className="ghost-button" onClick={() => resetKeys.mutate(user.id)}>{t('auth.resetRecoveryKeys')}</button></div></td></tr>)}</tbody></table>}
+        {(users.data ?? []).length === 0 ? <EmptyState title={t('auth.noUsers')} detail={t('auth.noUsersDetail')} /> : <table><thead><tr><th>{t('auth.user')}</th><th>Role</th><th>{t('common.labels.status')}</th><th>{t('auth.lastLogin')}</th><th>{t('common.labels.actions')}</th></tr></thead><tbody>{users.data?.map((user) => <tr key={user.id}><td><strong>{user.display_name || user.username}</strong><small>{user.username}</small></td><td><select aria-label={`Role for ${user.username}`} value={user.role ?? 'admin'} disabled={patchRole.isPending} onChange={(event) => patchRole.mutate({ userId: user.id, nextRole: event.target.value as AuthRole })}><option value="admin">admin</option><option value="operator">operator</option><option value="viewer">viewer</option></select></td><td><StatusBadge status={user.enabled ? 'enabled' : 'disabled'} compact /></td><td>{user.last_login_at ? new Date(user.last_login_at).toLocaleString() : t('auth.never')}</td><td><div className="action-row wrap-actions">{user.enabled ? <button className="ghost-button" onClick={() => disable.mutate(user.id)}>{t('packages.disable')}</button> : <button className="primary-button" onClick={() => enable.mutate(user.id)}>{t('packages.enable')}</button>}<button className="ghost-button" onClick={() => resetKeys.mutate(user.id)}>{t('auth.resetRecoveryKeys')}</button></div></td></tr>)}</tbody></table>}
       </section>
-      {[enable.error, disable.error, resetKeys.error].find(Boolean) instanceof Error && <div className="error-state compact">{(([enable.error, disable.error, resetKeys.error].find(Boolean)) as Error).message}</div>}
+      {[enable.error, disable.error, resetKeys.error, patchRole.error].find(Boolean) instanceof Error && <div className="error-state compact">{(([enable.error, disable.error, resetKeys.error, patchRole.error].find(Boolean)) as Error).message}</div>}
     </div>
   );
 }

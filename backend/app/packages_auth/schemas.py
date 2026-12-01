@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
+
+AuthRole = Literal["admin", "operator", "viewer"]
 
 
 class AuthUserRead(BaseModel):
     id: UUID
     username: str
     display_name: str | None = None
+    role: AuthRole = "admin"
     enabled: bool
     created_at: datetime
     updated_at: datetime
@@ -58,11 +62,13 @@ class UserCreate(BaseModel):
     username: str
     display_name: str | None = None
     password: str
+    role: AuthRole = "operator"
 
 
 class UserPatch(BaseModel):
     username: str | None = None
     display_name: str | None = None
+    role: AuthRole | None = None
     enabled: bool | None = None
 
 
@@ -70,6 +76,7 @@ class UserCreated(BaseModel):
     id: UUID
     username: str
     display_name: str | None = None
+    role: AuthRole = "operator"
     recovery_keys: list[str]
 
 

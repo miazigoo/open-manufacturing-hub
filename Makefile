@@ -187,16 +187,19 @@ prod-migrate:
 prod-backup:
 	test -f .env.production || (echo "Missing .env.production" && exit 1)
 	mkdir -p backups/db backups/config backups/snapshots
-	$(PROD_COMPOSE) exec -T postgres sh -c 'pg_dump -U "$$POSTGRES_USER" "$$POSTGRES_DB"' > backups/db/omh-db-$$(date +%Y%m%d-%H%M%S).sql
-	$(PROD_COMPOSE) exec -T backend python -m app.cli.production export-config --json
-	$(PROD_COMPOSE) exec -T backend python -m app.cli.production snapshot > backups/snapshots/omh-snapshot-$$(date +%Y%m%d-%H%M%S).json
+	@ts=$$(date +%Y%m%d-%H%M%S); \
+	sql_file="backups/db/omh-db-$${ts}.sql"; \
+	$(PROD_COMPOSE) exec -T postgres sh -c 'pg_dump -U "$$POSTGRES_USER" "$$POSTGRES_DB"' > "$${sql_file}" && \
+	python3 -c 'import hashlib, json, sys; from pathlib import Path; p = Path(sys.argv[1]); h = hashlib.sha256(p.read_bytes()).hexdigest(); p.with_suffix(".meta.json").write_text(json.dumps({"sha256": h}))' "$${sql_file}" && \
+	$(PROD_COMPOSE) exec -T backend python -m app.cli.production export-config --json && \
+	$(PROD_COMPOSE) exec -T backend python -m app.cli.production snapshot > "backups/snapshots/omh-snapshot-$${ts}.json"
 
 .PHONY: prod-restore-drill
 prod-restore: RECOVERY_OPTIONS = --keep-db
 prod-restore prod-restore-drill:
 	test -f "$(FILE)" || (echo "Supply FILE pointing to a PostgreSQL backup" && exit 1)
 	$(PROD_COMPOSE) --profile restore up -d --wait restore-db
-	$(PROD_COMPOSE) --profile restore run --rm --build -T -v "$(abspath $(dir $(FILE))):/input:ro" restore-client --file "/input/$(notdir $(FILE))" $(RECOVERY_OPTIONS)
+	$(PROD_COMPOSE) --profile restore run --rm $(if $(RESTORE_BUILD),--build,) -T -v "$(abspath $(dir $(FILE))):/input:ro" restore-client --file "/input/$(notdir $(FILE))" $(RECOVERY_OPTIONS)
 
 prod-doctor:
 	$(PROD_COMPOSE) exec -T backend python -m app.cli.production doctor

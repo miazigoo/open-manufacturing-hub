@@ -62,3 +62,12 @@ export function apiUrl(path: string): string {
   if (base.endsWith('/api') && normalizedPath.startsWith('/api/')) return `${base}${normalizedPath.slice(4)}`;
   return `${base}${normalizedPath}`;
 }
+
+export function publicApiUrl(path: string): string {
+  const resolved = apiUrl(path);
+  if (/^https?:\/\//i.test(resolved)) return resolved;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}${resolved.startsWith('/') ? resolved : `/${resolved}`}`;
+  }
+  return resolved;
+}

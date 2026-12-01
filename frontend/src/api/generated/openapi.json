@@ -1472,6 +1472,16 @@
             ],
             "title": "Password Changed At"
           },
+          "role": {
+            "default": "admin",
+            "enum": [
+              "admin",
+              "operator",
+              "viewer"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -1642,6 +1652,17 @@
       },
       "Body_register_aggregation_file_api_chz_aggregations_register_file_post": {
         "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
           "file": {
             "contentMediaType": "application/octet-stream",
             "title": "File",
@@ -3400,6 +3421,17 @@
       },
       "ChzAggregationSettingsPatch": {
         "properties": {
+          "onec_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onec Enabled"
+          },
           "onec_header_name": {
             "anyOf": [
               {
@@ -3461,6 +3493,10 @@
             "title": "Method",
             "type": "string"
           },
+          "onec_enabled": {
+            "title": "Onec Enabled",
+            "type": "boolean"
+          },
           "onec_url": {
             "title": "Onec Url",
             "type": "string"
@@ -3480,6 +3516,7 @@
           }
         },
         "required": [
+          "onec_enabled",
           "onec_url",
           "timeout_seconds",
           "source"
@@ -34076,6 +34113,16 @@
             "title": "Password",
             "type": "string"
           },
+          "role": {
+            "default": "operator",
+            "enum": [
+              "admin",
+              "operator",
+              "viewer"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -34113,6 +34160,16 @@
             "title": "Recovery Keys",
             "type": "array"
           },
+          "role": {
+            "default": "operator",
+            "enum": [
+              "admin",
+              "operator",
+              "viewer"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -34149,6 +34206,22 @@
               }
             ],
             "title": "Enabled"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "admin",
+                  "operator",
+                  "viewer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           },
           "username": {
             "anyOf": [
@@ -38618,6 +38691,24 @@
     "/api/chz-aggregations/registrations": {
       "get": {
         "operationId": "list_registrations_api_chz_aggregations_registrations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source_document_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Document Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -38632,6 +38723,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List Registrations",
@@ -55170,7 +55271,7 @@
     },
     "/api/polling-jobs": {
       "get": {
-        "operationId": "list_jobs_api_polling_jobs_get",
+        "operationId": "list_jobs_legacy_polling",
         "responses": {
           "200": {
             "content": {
@@ -55179,7 +55280,7 @@
                   "items": {
                     "$ref": "#/components/schemas/PollingJobRead"
                   },
-                  "title": "Response List Jobs Api Polling Jobs Get",
+                  "title": "Response List Jobs Legacy Polling",
                   "type": "array"
                 }
               }
@@ -55193,7 +55294,7 @@
         ]
       },
       "post": {
-        "operationId": "create_job_api_polling_jobs_post",
+        "operationId": "create_job_legacy_polling",
         "requestBody": {
           "content": {
             "application/json": {
@@ -55234,7 +55335,7 @@
     },
     "/api/polling-jobs/{job_id}": {
       "get": {
-        "operationId": "get_job_api_polling_jobs__job_id__get",
+        "operationId": "get_job_legacy_polling",
         "parameters": [
           {
             "in": "path",
@@ -55275,7 +55376,7 @@
         ]
       },
       "patch": {
-        "operationId": "patch_job_api_polling_jobs__job_id__patch",
+        "operationId": "patch_job_legacy_polling",
         "parameters": [
           {
             "in": "path",
@@ -55328,7 +55429,7 @@
     },
     "/api/polling-jobs/{job_id}/disable": {
       "post": {
-        "operationId": "disable_job_api_polling_jobs__job_id__disable_post",
+        "operationId": "disable_job_legacy_polling",
         "parameters": [
           {
             "in": "path",
@@ -55371,7 +55472,7 @@
     },
     "/api/polling-jobs/{job_id}/enable": {
       "post": {
-        "operationId": "enable_job_api_polling_jobs__job_id__enable_post",
+        "operationId": "enable_job_legacy_polling",
         "parameters": [
           {
             "in": "path",
@@ -55414,7 +55515,7 @@
     },
     "/api/polling-jobs/{job_id}/run-now": {
       "post": {
-        "operationId": "run_job_now_api_polling_jobs__job_id__run_now_post",
+        "operationId": "run_job_now_legacy_polling",
         "parameters": [
           {
             "in": "path",
@@ -55474,7 +55575,7 @@
     },
     "/api/polling-jobs/{job_id}/runs": {
       "get": {
-        "operationId": "list_job_runs_api_polling_jobs__job_id__runs_get",
+        "operationId": "list_job_runs_legacy_polling",
         "parameters": [
           {
             "in": "path",
@@ -55495,7 +55596,7 @@
                   "items": {
                     "$ref": "#/components/schemas/PollingJobRunRead"
                   },
-                  "title": "Response List Job Runs Api Polling Jobs  Job Id  Runs Get",
+                  "title": "Response List Job Runs Legacy Polling",
                   "type": "array"
                 }
               }
@@ -55792,6 +55893,66 @@
           }
         },
         "summary": "Enable Job",
+        "tags": [
+          "polling"
+        ]
+      }
+    },
+    "/api/polling/jobs/{job_id}/run-now": {
+      "post": {
+        "operationId": "run_job_now_api_polling_jobs__job_id__run_now_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PollingRunNowRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PollingJobRunRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Job Now",
         "tags": [
           "polling"
         ]

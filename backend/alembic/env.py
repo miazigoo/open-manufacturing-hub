@@ -5,28 +5,9 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from app.artifacts.models import Artifact  # noqa: F401
-from app.audit.models import AuditEvent  # noqa: F401
-from app.change_sets.models import ChangeSet, ChangeSetItem  # noqa: F401
-from app.chz_aggregations.models import ChzAggregationRegistration  # noqa: F401
-from app.connectors.models import ConnectorInstance  # noqa: F401
-from app.config_versions.models import ConfigVersion  # noqa: F401
+import app.core.all_models  # noqa: F401
 from app.core.config import get_settings
 from app.core.database import Base
-from app.environments.models import EnvironmentProfile, EnvironmentVariable  # noqa: F401
-from app.packages.models import InstalledPackage, PackageRuntimeCapability  # noqa: F401
-from app.packages_auth.models import AuthRecoveryKey, AuthSession, AuthSettings, AuthUser  # noqa: F401
-from app.production.models import BackupRecord, ProductionState  # noqa: F401
-from app.events.models import EventRun, EventStep, IntegrationEvent  # noqa: F401
-from app.notifications.models import NotificationDelivery, NotificationRule  # noqa: F401
-from app.onboarding.models import OnboardingState  # noqa: F401
-from app.maintenance.models import MaintenanceWindow  # noqa: F401
-from app.incidents.models import Incident, IncidentEvent  # noqa: F401
-from app.integration_master.models import IntegrationMasterDraft  # noqa: F401
-from app.health.models import AgentHeartbeat, HealthCheck, Site  # noqa: F401
-from app.mappings.models import MappingDefinition, MappingVersion  # noqa: F401
-from app.polling.models import PollingJob, PollingJobRun, SourceEventCursor  # noqa: F401
-from app.workflows.models import Workflow  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", get_settings().database_url)

@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { asJson } from '../api/client';
 import { enterpriseRuntimeApi } from '../api/enterpriseRuntime';
 import type { QueueMessage, QueueMessageSummary, QueueStatus } from '../api/enterpriseRuntime';
@@ -102,7 +102,8 @@ function QueuePanel({ onResult }: { onResult: (value: unknown) => void }) {
 
   const queue = useQuery({
     queryKey: ['runtime-queue-page', { status, sort, cursor: currentCursor }],
-    queryFn: () => enterpriseRuntimeApi.queuePage({ status, sort, limit: 50, cursor: currentCursor }),
+    queryFn: ({ signal }) => enterpriseRuntimeApi.queuePage({ status, sort, limit: 50, cursor: currentCursor }, { signal }),
+    placeholderData: keepPreviousData,
   });
   const [form, setForm] = useState({ business_object: 'SalesOrder', operation: 'ship', priority: '50', payload_json: asJson({ order_id: 'SO-1001', warehouse_id: 'MAIN' }) });
   const [formError, setFormError] = useState<string | null>(null);
@@ -164,11 +165,15 @@ function QueuePanel({ onResult }: { onResult: (value: unknown) => void }) {
         <div className="pagination-bar" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginTop: '1rem' }}>
           <button
             className="ghost-button"
-            disabled={cursorHistory.length === 0}
+            disabled={cursorHistory.length === 0 && !currentCursor}
             onClick={() => {
+              if (cursorHistory.length === 0) {
+                movePage(null, []);
+                return;
+              }
               const newHistory = [...cursorHistory];
               const prev = newHistory.pop() ?? null;
-              movePage(prev, newHistory);
+              movePage(prev || null, newHistory);
             }}
           >
             ‹ Назад
@@ -222,7 +227,8 @@ function DlqPanel({ onResult }: { onResult: (value: unknown) => void }) {
 
   const dlq = useQuery({
     queryKey: ['runtime-dlq-page', { includeArchived, cursor: currentCursor }],
-    queryFn: () => enterpriseRuntimeApi.dlqPage({ include_archived: includeArchived, limit: 50, cursor: currentCursor }),
+    queryFn: ({ signal }) => enterpriseRuntimeApi.dlqPage({ include_archived: includeArchived, limit: 50, cursor: currentCursor }, { signal }),
+    placeholderData: keepPreviousData,
   });
   const dlqDetails = useQuery({
     queryKey: ['runtime-dlq-item', selectedDlqId],
@@ -283,11 +289,15 @@ function DlqPanel({ onResult }: { onResult: (value: unknown) => void }) {
       <div className="pagination-bar" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginTop: '1rem' }}>
         <button
           className="ghost-button"
-          disabled={cursorHistory.length === 0}
+          disabled={cursorHistory.length === 0 && !currentCursor}
           onClick={() => {
+            if (cursorHistory.length === 0) {
+              movePage(null, []);
+              return;
+            }
             const newHistory = [...cursorHistory];
             const prev = newHistory.pop() ?? null;
-            movePage(prev, newHistory);
+            movePage(prev || null, newHistory);
           }}
         >
           ‹ Назад

@@ -101,7 +101,10 @@ const queueFilters = (filters?: { status?: QueueStatus | ''; business_object?: s
 export const enterpriseRuntimeApi = {
   installPresets: () => request<Record<string, unknown>>('/api/enterprise-runtime/install-presets', { method: 'POST' }),
   queue: (filters?: { status?: QueueStatus | ''; business_object?: string; operation?: string; sort?: string; limit?: number }) => request<QueueMessage[]>(`/api/queue${queueFilters(filters)}`),
-  queuePage: (filters?: { status?: QueueStatus | ''; business_object?: string; operation?: string; sort?: string; limit?: number; cursor?: string | null }) => {
+  queuePage: (
+    filters?: { status?: QueueStatus | ''; business_object?: string; operation?: string; sort?: string; limit?: number; cursor?: string | null },
+    options?: { signal?: AbortSignal },
+  ) => {
     const params = new URLSearchParams();
     if (filters?.status) params.set('status', filters.status);
     if (filters?.business_object) params.set('business_object', filters.business_object);
@@ -110,7 +113,7 @@ export const enterpriseRuntimeApi = {
     if (filters?.limit) params.set('limit', String(filters.limit));
     if (filters?.cursor) params.set('cursor', filters.cursor);
     const query = params.toString();
-    return request<QueuePageResponse>(`/api/queue/page${query ? `?${query}` : ''}`);
+    return request<QueuePageResponse>(`/api/queue/page${query ? `?${query}` : ''}`, { signal: options?.signal });
   },
   queueItem: (id: string) => request<QueueMessage>(`/api/queue/${id}`),
   createQueue: (payload: Partial<QueueMessage> & { business_object: string; operation: string }) => request<QueueMessage>('/api/queue', { method: 'POST', body: JSON.stringify(payload) }),
@@ -123,20 +126,23 @@ export const enterpriseRuntimeApi = {
   forceCompleteQueue: (id: string) => request<QueueMessage>(`/api/queue/${id}/force-complete`, { method: 'POST' }),
   moveToDlq: (id: string, reason: string) => request<DlqItem>(`/api/queue/${id}/move-to-dlq?reason=${encodeURIComponent(reason)}`, { method: 'POST' }),
   dlq: (limit?: number) => request<DlqItem[]>(`/api/dlq${limit ? `?limit=${limit}` : ''}`),
-  dlqPage: (options?: { include_archived?: boolean; limit?: number; cursor?: string | null }) => {
+  dlqPage: (
+    options?: { include_archived?: boolean; limit?: number; cursor?: string | null },
+    requestOptions?: { signal?: AbortSignal },
+  ) => {
     const params = new URLSearchParams();
     if (options?.include_archived !== undefined) params.set('include_archived', String(options.include_archived));
     if (options?.limit) params.set('limit', String(options.limit));
     if (options?.cursor) params.set('cursor', options.cursor);
     const query = params.toString();
-    return request<DlqPageResponse>(`/api/dlq/page${query ? `?${query}` : ''}`);
+    return request<DlqPageResponse>(`/api/dlq/page${query ? `?${query}` : ''}`, { signal: requestOptions?.signal });
   },
   dlqItem: (id: string) => request<DlqItem>(`/api/dlq/${id}`),
   retryDlq: (id: string) => request<QueueMessage>(`/api/dlq/${id}/retry`, { method: 'POST' }),
   editRetryDlq: (id: string, payload_json: Record<string, unknown>) => request<QueueMessage>(`/api/dlq/${id}/edit-and-retry`, { method: 'POST', body: JSON.stringify({ payload_json }) }),
   archiveDlq: (id: string) => request<DlqItem>(`/api/dlq/${id}/archive`, { method: 'POST' }),
   forceCompleteDlq: (id: string) => request<QueueMessage>(`/api/dlq/${id}/force-complete`, { method: 'POST' }),
-  monitor: () => request<MonitorSummary>('/api/enterprise-runtime/monitor'),
+  monitor: (options?: { signal?: AbortSignal }) => request<MonitorSummary>('/api/enterprise-runtime/monitor', { signal: options?.signal }),
   canonicalObjects: () => request<CanonicalObject[]>('/api/enterprise-runtime/canonical-objects'),
   upsertCanonicalObject: (payload: { name: string; description?: string | null; schema_json?: Record<string, unknown>; active?: boolean }) => request<CanonicalObject>('/api/enterprise-runtime/canonical-objects', { method: 'POST', body: JSON.stringify(payload) }),
   resolvers: () => request<ResolverDefinition[]>('/api/enterprise-runtime/resolvers'),

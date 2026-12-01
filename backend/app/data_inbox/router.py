@@ -119,30 +119,31 @@ async def export_records_csv(
     import json as _json
     from fastapi.responses import StreamingResponse
 
-    # Snapshot max records or stream in batches
+    # Snapshot bounded upper timestamp in UTC so concurrent writes do not shift keyset pages
     BATCH_SIZE = 250
-    # Capture cutoff timestamp or total count at start
     cutoff_time = datetime.now(timezone.utc)
+    normalized_date_to = service._normalize_utc(date_to)
+    effective_date_to = normalized_date_to if normalized_date_to and normalized_date_to < cutoff_time else cutoff_time
 
     async def csv_stream():
-        # Header
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow(["id", "template_id", "status", "created_at", "fields", "warnings"])
         yield output.getvalue().encode("utf-8")
 
-        offset = 0
-        effective_date_to = date_to if date_to and date_to < cutoff_time else cutoff_time
+        after_created_at = None
+        after_id = None
         while True:
-            records, total = await service.list_records(
+            records = await service.list_records_keyset_batch(
                 session,
                 template_id=template_id,
                 status=status,
                 date_from=date_from,
                 date_to=effective_date_to,
                 search=search,
+                after_created_at=after_created_at,
+                after_id=after_id,
                 limit=BATCH_SIZE,
-                offset=offset,
             )
             if not records:
                 break
@@ -158,8 +159,10 @@ async def export_records_csv(
                     _json.dumps(record.warnings_json, ensure_ascii=False),
                 ])
             yield output.getvalue().encode("utf-8")
-            offset += len(records)
-            if offset >= total:
+            last = records[-1]
+            after_created_at = last.created_at
+            after_id = last.id
+            if len(records) < BATCH_SIZE:
                 break
 
     return StreamingResponse(
@@ -179,6 +182,12 @@ async def patch_record(record_id: UUID, payload: InboxRecordPatch, session: Asyn
     record = await service.get_record_or_404(session, record_id)
     if payload.payload_json is not None:
         record.payload_json = payload.payload_json
+        if payload.fields_json is None:
+            template = await session.get(service.InboxTemplate, record.template_id)
+            if template is not None and (template.schema_json or {}).get("fields"):
+                extracted, warnings, _ = service.validate_fields(template, payload.payload_json)
+                record.fields_json = extracted
+                record.warnings_json = warnings
     if payload.fields_json is not None:
         record.fields_json = payload.fields_json
     await session.commit()
@@ -214,7 +223,6 @@ async def receive_inbox(slug: str, request: Request, session: AsyncSession = Dep
         if token != template.auth_token:
             return JSONResponse(status_code=401, content={"ok": False, "message": "Неверный или отсутствующий X-OMH-Token."})
 
-    content_type = request.headers.get("content-type", "")
     if template.input_mode == "json":
         try:
             body = await request.json()
@@ -225,8 +233,6 @@ async def receive_inbox(slug: str, request: Request, session: AsyncSession = Dep
         raw = await request.body()
         text = raw.decode("utf-8", errors="replace")
         body = {"xml": text} if template.input_mode == "xml" else text
-        if template.input_mode == "json" and "application/json" not in content_type:
-            return JSONResponse(status_code=400, content={"ok": False, "message": "Ожидался JSON (Content-Type: application/json)."})
     try:
         parsed = service.parse_payload(template.input_mode, body, text)
     except BadRequestError as exc:

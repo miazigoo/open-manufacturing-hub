@@ -1,4 +1,4 @@
-import { request } from './client';
+import { apiUrl, request } from './client';
 import { productionApi } from './production';
 
 export interface InboxField {
@@ -90,11 +90,14 @@ export const dataInboxApi = {
   patchRecord: (id: string, payload: { payload_json?: Record<string, unknown>; fields_json?: Record<string, unknown> }) => request<InboxRecord>(`/api/inbox-records/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteRecord: (id: string) => request<void>(`/api/inbox-records/${id}`, { method: 'DELETE' }),
   resendRecord: (id: string, url: string) => request<{ success: boolean; status: string; message: string }>(`/api/inbox-records/${id}/resend`, { method: 'POST', body: JSON.stringify({ url }) }),
-  exportUrl: (params: Record<string, string>) => `/api/inbox-records/export.csv${params ? `?${new URLSearchParams(params).toString()}` : ''}`,
+  exportUrl: (params: Record<string, string>) => {
+    const query = new URLSearchParams(params).toString();
+    return apiUrl(`/api/inbox-records/export.csv${query ? `?${query}` : ''}`);
+  },
   runSql: (query: string, limit = 200) => request<SqlQueryResult>('/api/sql-console/query', { method: 'POST', body: JSON.stringify({ query, limit }) }),
   backups: (backup_type?: string, limit?: number) => productionApi.exports(backup_type ?? 'database_dump', limit),
   createDbBackup: () => request<BackupRecord>('/api/production/backups/db', { method: 'POST' }),
-  backupDownloadUrl: (id: string) => `/api/production/exports/${id}/download`,
+  backupDownloadUrl: (id: string) => apiUrl(`/api/production/exports/${id}/download`),
   currentEnvironment: () => request<EnvironmentProfile | null>('/api/environments/current'),
   addVariable: (environmentId: string, key: string, value: unknown) => request<unknown>(`/api/environments/${environmentId}/variables`, { method: 'POST', body: JSON.stringify({ key, value_json: value }) }),
   patchVariable: (environmentId: string, key: string, value: unknown) => request<unknown>(`/api/environments/${environmentId}/variables/${key}`, { method: 'PATCH', body: JSON.stringify({ value_json: value }) }),

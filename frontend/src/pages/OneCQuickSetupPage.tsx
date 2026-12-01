@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { API_BASE_URL } from '../api/client';
+import { publicApiUrl } from '../api/client';
 import { integrationBusApi } from '../api/integrationBus';
 import { JsonBlock } from '../components/JsonBlock';
 import { StatusBadge } from '../components/StatusBadge';
@@ -34,7 +34,7 @@ export function OneCQuickSetupPage() {
           <div className="bus-list">
             {install.data.endpoints.map((endpoint) => (
               <article className="bus-card" key={endpoint.id}>
-                <div><strong>{endpoint.name}</strong><span>{API_BASE_URL}/api/bus/in/{endpoint.slug}</span><small>{endpoint.input_mode} · {endpoint.response_mode} · {endpoint.processing_mode}</small></div>
+                <div><strong>{endpoint.name}</strong><span>{publicApiUrl(`/api/bus/in/${endpoint.slug}`)}</span><small>{endpoint.input_mode} · {endpoint.response_mode} · {endpoint.processing_mode}</small></div>
                 <Link className="primary-link" to="/integration-bus">{t('bus.testConsole')}</Link>
               </article>
             ))}

@@ -14,6 +14,7 @@ from app.core.errors import NotFoundError
 from app.production.models import BackupRecord
 
 BACKUP_ROOT = Path("backups")
+DB_BACKUP_DIR = BACKUP_ROOT / "db"
 EXPORT_DIR = BACKUP_ROOT / "config"
 
 
@@ -79,15 +80,19 @@ async def recent_success_exists(session: AsyncSession, hours: int = 24) -> bool:
     return item is not None
 
 
-def ensure_export_dir() -> Path:
-    for candidate in (EXPORT_DIR, Path(tempfile.gettempdir()) / "open-manufacturing-hub" / "backups" / "config"):
+def ensure_dir(preferred: Path, fallback_subpath: str) -> Path:
+    for candidate in (preferred, Path(tempfile.gettempdir()) / "open-manufacturing-hub" / "backups" / fallback_subpath):
         try:
             candidate.mkdir(parents=True, exist_ok=True)
             if os.access(candidate, os.W_OK):
                 return candidate
         except OSError:
             continue
-    raise PermissionError("No writable export directory available")
+    raise PermissionError(f"No writable backup directory available for {fallback_subpath}")
+
+
+def ensure_export_dir() -> Path:
+    return ensure_dir(EXPORT_DIR, "config")
 
 
 async def resolve_backup_dir(session: AsyncSession) -> Path:
@@ -104,7 +109,7 @@ async def resolve_backup_dir(session: AsyncSession) -> Path:
         )
     configured = str(override or get_settings().backup_dir or "").strip()
     if not configured:
-        return ensure_export_dir()
+        return ensure_dir(DB_BACKUP_DIR, "db")
     candidate = Path(configured)
     try:
         candidate.mkdir(parents=True, exist_ok=True)
@@ -133,12 +138,14 @@ async def create_db_backup(session: AsyncSession, *, created_by: str | None = No
     file_path = backup_dir / f"omh-db-{utcnow():%Y%m%d-%H%M%S}-{record.id}.dump"
     database_url = make_url(get_settings().database_url)
     try:
+        used_sqlite_iterdump = False
         if database_url.get_backend_name() == "sqlite":
             source = Path(str(database_url.database))
             if source.exists():
                 shutil.copyfile(source, file_path)
             else:
                 await _sqlite_iterdump(session, file_path)
+                used_sqlite_iterdump = True
         else:
             if shutil.which("pg_dump") is None:
                 raise BadRequestError("pg_dump не найден на сервере OMH.")
@@ -176,7 +183,11 @@ async def create_db_backup(session: AsyncSession, *, created_by: str | None = No
         checksum = sha256.hexdigest()
         if database_url.get_backend_name() == "postgresql":
             file_path.with_suffix(".meta.json").write_text(json.dumps({"sha256": checksum}), encoding="utf-8")
-        format_type = "custom_dump" if file_path.suffix == ".dump" else "sql"
+            format_type = "custom_dump"
+        elif used_sqlite_iterdump:
+            format_type = "sqlite_sql"
+        else:
+            format_type = "sqlite_file"
     except BadRequestError as exc:
         if file_path.exists():
             file_path.unlink(missing_ok=True)

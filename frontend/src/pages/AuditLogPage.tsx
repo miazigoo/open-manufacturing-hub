@@ -1,6 +1,6 @@
 import { ChangeEvent, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { API_BASE_URL } from '../api/client';
+import { apiUrl } from '../api/client';
 import { auditApi, type AuditEvent, type AuditFilters } from '../api/audit';
 import { AuditEventDetails } from '../components/audit/AuditEventDetails';
 import { ObjectHistoryPanel } from '../components/audit/ObjectHistoryPanel';
@@ -59,7 +59,7 @@ export function AuditLogPage() {
           <p>Track who changed connectors, routes, workflows, packages, runtime queue items and production safety controls.</p>
         </div>
         <div className="product-header-actions">
-          <a className="ghost-button" href={`${API_BASE_URL}${auditApi.exportUrl()}`}>Export JSON</a>
+          <a className="ghost-button" href={apiUrl(auditApi.exportUrl())}>Export JSON</a>
           <button className="ghost-button" onClick={() => cleanup.mutate()} disabled={cleanup.isPending}>Retention dry-run</button>
         </div>
       </section>

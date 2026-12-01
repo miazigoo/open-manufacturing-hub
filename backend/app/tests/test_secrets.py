@@ -122,3 +122,32 @@ async def test_create_secret_in_production_requires_secret_key(monkeypatch, clie
     assert response.status_code == 400
     assert response.json()['detail'] == 'OMH_SECRET_KEY is required in production'
     get_settings.cache_clear()
+
+
+async def test_placeholder_secret_key_rejected_in_production(monkeypatch, client):
+    from app.production.startup import log_startup_banner
+
+    get_settings.cache_clear()
+    monkeypatch.setenv('OMH_APP_ENV', 'production')
+    monkeypatch.setenv('OMH_SECRET_KEY', 'change-me-32-plus-random-characters')
+    try:
+        response = await client.post('/api/secrets', json={'name': 'prod.placeholder.key', 'secret_type': 'generic', 'value': 'value'})
+        assert response.status_code == 400
+        assert 'placeholder' in response.json()['detail'].lower()
+
+        ready = await client.get('/api/health/ready')
+        assert ready.status_code == 503
+
+        from app.health import readiness
+
+        async with async_session() as session:
+            details = await readiness.ready(session)
+            secret_check = next(c for c in details['checks'] if c['name'] == 'secret_key')
+            assert secret_check['status'] == 'error'
+            assert 'placeholder' in secret_check['message'].lower()
+            with pytest.raises(RuntimeError, match='placeholder'):
+                await log_startup_banner(session)
+    finally:
+        monkeypatch.setenv('OMH_APP_ENV', 'development')
+        monkeypatch.delenv('OMH_SECRET_KEY', raising=False)
+        get_settings.cache_clear()

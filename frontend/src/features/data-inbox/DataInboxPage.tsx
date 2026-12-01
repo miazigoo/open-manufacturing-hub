@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { API_BASE_URL, asJson } from '../../api/client';
+import { asJson, publicApiUrl } from '../../api/client';
 import { dataInboxApi, InboxField, InboxTemplate, InboxTemplatePayload } from '../../api/dataInbox';
 import { CodeEditor } from '../../components/CodeEditor';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState } from '../../components/ErrorState';
 import { JsonBlock } from '../../components/JsonBlock';
 import { LoadingState } from '../../components/LoadingState';
@@ -175,8 +176,8 @@ export function DataInboxPage() {
                       <td><strong>{template.name}</strong><small>{template.description}</small></td>
                       <td>
                         <div className="action-row">
-                          <code>POST {API_BASE_URL.replace(/\/$/, '')}/api/inbox/{template.slug}</code>
-                          <CopyButton value={`${API_BASE_URL.replace(/\/$/, '')}/api/inbox/${template.slug}`} label="Копировать" />
+                          <code>POST {publicApiUrl(`/api/inbox/${template.slug}`)}</code>
+                          <CopyButton value={publicApiUrl(`/api/inbox/${template.slug}`)} label="Копировать" />
                         </div>
                       </td>
                       <td className="microcopy">{MISSING_POLICIES.find(([id]) => id === template.missing_policy)?.[1]}</td>
@@ -302,9 +303,12 @@ function RecordsBrowser({ templates }: { templates: InboxTemplate[] }) {
   const records = useQuery({ queryKey: ['inbox-records', params], queryFn: () => dataInboxApi.records(params) });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
+  const [editedRecordId, setEditedRecordId] = useState<string | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
   const [resendUrl, setResendUrl] = useState('');
   const [message, setMessage] = useState('');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   // Lazy load full record payload on demand
   const recordDetails = useQuery({
@@ -313,19 +317,31 @@ function RecordsBrowser({ templates }: { templates: InboxTemplate[] }) {
     enabled: Boolean(selectedId),
   });
 
-  const refresh = async () => queryClient.invalidateQueries({ queryKey: ['inbox-records'] });
+  const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['inbox-records'] });
+    await queryClient.invalidateQueries({ queryKey: ['inbox-record-detail'] });
+  };
   const remove = useMutation({
     mutationFn: (id: string) => dataInboxApi.deleteRecord(id),
-    onSuccess: async () => {
+    onSuccess: async (_data, deletedId) => {
       setMessage('Запись удалена.');
       setDeleteConfirmId(null);
-      if (selectedId === deleteConfirmId) setSelectedId(null);
+      if (selectedId === deletedId) {
+        setSelectedId(null);
+        setEditText('');
+        setEditedRecordId(null);
+      }
       await refresh();
     },
   });
   const saveEdit = useMutation({
-    mutationFn: (id: string) => dataInboxApi.patchRecord(id, { payload_json: JSON.parse(editText), fields_json: JSON.parse(editText) }),
-    onSuccess: async () => { setMessage('Запись обновлена.'); await refresh(); },
+    mutationFn: ({ id, payloadJson }: { id: string; payloadJson: Record<string, unknown> }) =>
+      dataInboxApi.patchRecord(id, { payload_json: payloadJson }),
+    onSuccess: async () => {
+      setEditError(null);
+      setMessage('Запись обновлена.');
+      await refresh();
+    },
   });
   const resend = useMutation({
     mutationFn: (id: string) => dataInboxApi.resendRecord(id, resendUrl),
@@ -345,11 +361,14 @@ function RecordsBrowser({ templates }: { templates: InboxTemplate[] }) {
   function goToPage(page: number) {
     const nextOffset = Math.max(0, (page - 1) * limitNum);
     setFilters((prev) => ({ ...prev, offset: String(nextOffset) }));
-    setSelectedId(null);
+    openRecord(null);
   }
 
-  function openRecord(id: string) {
+  function openRecord(id: string | null) {
     setSelectedId(id);
+    setEditText('');
+    setEditedRecordId(null);
+    setEditError(null);
   }
 
   return (
@@ -384,7 +403,15 @@ function RecordsBrowser({ templates }: { templates: InboxTemplate[] }) {
                   <td>
                     <div className="action-row">
                       <button className="ghost-button" onClick={() => openRecord(record.id)}>Открыть</button>
-                      <button className="ghost-button danger" onClick={() => setDeleteConfirmId(record.id)}>Удалить</button>
+                      <button
+                        className="ghost-button danger"
+                        onClick={(event) => {
+                          deleteTriggerRef.current = event.currentTarget;
+                          setDeleteConfirmId(record.id);
+                        }}
+                      >
+                        Удалить
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -405,22 +432,25 @@ function RecordsBrowser({ templates }: { templates: InboxTemplate[] }) {
         )}
       </section>
 
-      {deleteConfirmId && (
-        <section className="panel warning-panel" style={{ marginTop: '1rem' }}>
-          <strong>Подтверждение удаления</strong>
-          <p>Вы собираетесь безвозвратно удалить запись <code>{deleteConfirmId}</code>. Данные записи будут стёрты из базы OMH.</p>
-          <div className="action-row wrap-actions" style={{ marginTop: '0.5rem' }}>
-            <button className="primary-button danger" onClick={() => remove.mutate(deleteConfirmId)} disabled={remove.isPending}>Удалить окончательно</button>
-            <button className="ghost-button" onClick={() => setDeleteConfirmId(null)}>Отмена</button>
-          </div>
-        </section>
-      )}
+      <ConfirmDialog
+        open={Boolean(deleteConfirmId)}
+        tone="danger"
+        title="Подтверждение удаления"
+        description={`Вы собираетесь безвозвратно удалить запись ${deleteConfirmId ?? ''}. Данные записи будут стёрты из базы OMH.`}
+        confirmLabel="Удалить окончательно"
+        loading={remove.isPending}
+        onConfirm={() => deleteConfirmId && remove.mutate(deleteConfirmId)}
+        onCancel={() => {
+          setDeleteConfirmId(null);
+          requestAnimationFrame(() => deleteTriggerRef.current?.focus());
+        }}
+      />
 
       {selectedId && (
         <section className="info-panel">
           <div className="section-title-row">
             <div><span className="eyebrow">Запись</span><h2>{selectedId}</h2></div>
-            <button className="ghost-button" onClick={() => setSelectedId(null)}>Закрыть</button>
+            <button className="ghost-button" onClick={() => openRecord(null)}>Закрыть</button>
           </div>
 
           {recordDetails.isLoading ? (
@@ -431,15 +461,34 @@ function RecordsBrowser({ templates }: { templates: InboxTemplate[] }) {
             <>
               <label className="field-label">Данные (можно отредактировать и сохранить)</label>
               <CodeEditor
-                value={editText || asJson(recordDetails.data.payload_json)}
-                onChange={setEditText}
+                value={editedRecordId === selectedId ? editText : asJson(recordDetails.data.payload_json)}
+                onChange={(nextValue) => {
+                  setEditedRecordId(selectedId);
+                  setEditText(nextValue);
+                  setEditError(null);
+                }}
                 language="json"
                 minRows={8}
               />
+              {editError && <div className="error-state compact">{editError}</div>}
+              {saveEdit.error instanceof Error && <div className="error-state compact">{saveEdit.error.message}</div>}
               <div className="action-row wrap-actions" style={{ marginTop: '0.5rem' }}>
                 <button
                   className="primary-button"
-                  onClick={() => saveEdit.mutate(selectedId)}
+                  onClick={() => {
+                    const source = editedRecordId === selectedId ? editText : asJson(recordDetails.data!.payload_json);
+                    try {
+                      const parsed = JSON.parse(source);
+                      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                        setEditError('Ожидается JSON-объект (ключ-значение).');
+                        return;
+                      }
+                      setEditError(null);
+                      saveEdit.mutate({ id: selectedId, payloadJson: parsed as Record<string, unknown> });
+                    } catch (err) {
+                      setEditError(err instanceof Error ? `Некорректный JSON: ${err.message}` : 'Некорректный JSON.');
+                    }
+                  }}
                   disabled={saveEdit.isPending}
                 >
                   Сохранить изменения

@@ -11,6 +11,7 @@ from app.core.enums import HealthComponentType
 from app.health.models import HealthCheck
 from app.packages.registry import package_registry
 from app.production.checks import MIGRATION_HEAD, database_revision
+from app.secrets.crypto import production_secret_key_error
 
 WORKER_HEALTH_NAME = "queue-worker"
 
@@ -54,10 +55,9 @@ async def ready(session: AsyncSession) -> dict[str, Any]:
     )
     checks.append({"name": "package_registry", "status": "ok", "message": f"{len(package_registry.list_packages())} manifests loaded"})
 
-    production_mode = settings.app_env.lower() in {"production", "prod"}
-    if production_mode and not settings.secret_key:
-        checks.append({"name": "secret_key", "status": "error", "message": "OMH_SECRET_KEY is required in production"})
-    elif settings.secret_key:
+    if secret_error := production_secret_key_error(settings):
+        checks.append({"name": "secret_key", "status": "error", "message": secret_error})
+    elif (settings.secret_key or "").strip():
         checks.append({"name": "secret_key", "status": "ok", "message": "configured"})
     else:
         checks.append({"name": "secret_key", "status": "warning", "message": "development fallback key is active"})

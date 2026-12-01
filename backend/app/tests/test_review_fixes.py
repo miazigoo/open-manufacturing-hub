@@ -350,3 +350,52 @@ async def test_queue_cursor_keeps_original_filter_and_order(client, session):
     assert second.json()["items"][0]["id"] != first["items"][0]["id"]
     for changed in ({"operation": "receive"}, {"operation": "ship", "sort": "attempts"}):
         assert (await client.get(path, params={**changed, "cursor": cursor})).status_code == 422
+
+
+def test_retryable_classifier_ignores_incidental_digit_5():
+    from app.enterprise_runtime.service import _is_retryable
+
+    assert _is_retryable("DB_PORT_ERROR", "failed connecting to host on port 5432") is False
+    assert _is_retryable("CLIENT_ERROR", "HTTP 405 Method Not Allowed") is False
+    assert _is_retryable("UPSTREAM_5XX", "Upstream returned HTTP 502 Bad Gateway") is True
+    assert _is_retryable("TECHNICAL_RETRYABLE", "Laser head timeout") is True
+
+
+def test_alembic_target_metadata_includes_all_application_tables():
+    from app.core.database import Base
+    import app.core.all_models  # noqa: F401
+
+    assert {"inbox_records", "integration_queue_messages", "secrets", "print_jobs", "chz_aggregation_registrations"}.issubset(
+        Base.metadata.tables.keys()
+    )
+
+
+@pytest.mark.asyncio
+async def test_queue_worker_executes_items_in_isolated_transactions(session, monkeypatch):
+    from app.workers import queue_worker
+
+    msg1 = IntegrationQueueMessage(business_object="Order", operation="sync", priority=1)
+    msg2 = IntegrationQueueMessage(business_object="Order", operation="sync", priority=2)
+    session.add_all([msg1, msg2])
+    await session.commit()
+    msg1_id = msg1.id
+
+    calls = []
+
+    async def fake_execute(db_session, queue_id, worker="queue-worker"):
+        calls.append(queue_id)
+        item = await db_session.get(IntegrationQueueMessage, queue_id)
+        assert item is not None
+        if queue_id == msg1_id:
+            item.status = EnterpriseQueueStatus.COMPLETED
+            return item
+        raise RuntimeError("boom on second item")
+
+    monkeypatch.setattr(queue_worker, "execute_claimed", fake_execute)
+    with pytest.raises(RuntimeError, match="boom on second item"):
+        await queue_worker._run_batch("isolated-worker", 5)
+
+    assert len(calls) == 2
+    session.expire_all()
+    refreshed1 = await session.get(IntegrationQueueMessage, msg1_id)
+    assert refreshed1 is not None and refreshed1.status == EnterpriseQueueStatus.COMPLETED

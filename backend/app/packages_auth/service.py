@@ -44,17 +44,40 @@ async def state(session: AsyncSession, request: Request | None = None):
         return {"auth_available": False, "auth_enabled": False, "requires_login": False, "bootstrap_required": False, "user": None}
     auth_settings = await settings(session)
     users = await repository.user_count(session)
-    user = await current_user(session, request) if request is not None else None
+    user = await current_user(session, request, auth_settings=auth_settings) if request is not None else None
     return {"auth_available": True, "auth_enabled": auth_settings.enabled, "requires_login": auth_settings.enabled and auth_settings.protect_ui, "bootstrap_required": users == 0, "user": user}
 
 
-async def create_user(session: AsyncSession, request: UserCreate) -> tuple[AuthUser, list[str]]:
+async def resolve_api_access(session: AsyncSession, request: Request) -> tuple[str, AuthUser | None]:
+    """Resolve optional auth state in minimal DB queries for API guard middleware."""
+    if not await is_auth_package_enabled(session):
+        return "public", None
+    auth_settings = await settings(session)
+    if not auth_settings.enabled or not auth_settings.protect_api:
+        return "public", None
+    user = await current_user(session, request, auth_settings=auth_settings)
+    if user is not None:
+        return "ok", user
+    if await repository.user_count(session) == 0:
+        return "bootstrap_required", None
+    return "unauthenticated", None
+
+
+async def create_user(session: AsyncSession, request: UserCreate, *, force_role: str | None = None) -> tuple[AuthUser, list[str]]:
     username = request.username.strip()
     if not username:
         raise BadRequestError("Username is required")
     if await repository.get_user_by_username(session, username):
         raise BadRequestError("Username already exists")
-    user = AuthUser(username=username, display_name=request.display_name, password_hash=hash_password(request.password), enabled=True, password_changed_at=now_utc())
+    role = force_role or request.role or "operator"
+    user = AuthUser(
+        username=username,
+        display_name=request.display_name,
+        password_hash=hash_password(request.password),
+        role=role,
+        enabled=True,
+        password_changed_at=now_utc(),
+    )
     session.add(user)
     await session.flush()
     keys = await reset_recovery_keys(session, user.id)
@@ -66,7 +89,7 @@ async def bootstrap(session: AsyncSession, request: UserCreate) -> tuple[AuthUse
         raise BadRequestError("Auth package is not enabled")
     if await repository.user_count(session) != 0:
         raise BadRequestError("Bootstrap is already completed")
-    return await create_user(session, request)
+    return await create_user(session, request, force_role="admin")
 
 
 async def login(session: AsyncSession, request, http_request: Request, response: Response) -> AuthUser:
@@ -92,11 +115,16 @@ async def login(session: AsyncSession, request, http_request: Request, response:
     return user
 
 
-async def current_session(session: AsyncSession, request: Request | None) -> AuthSession | None:
+async def current_session(
+    session: AsyncSession,
+    request: Request | None,
+    *,
+    auth_settings: AuthSettings | None = None,
+) -> AuthSession | None:
     if request is None:
         return None
-    auth_settings = await settings(session)
-    token = request.cookies.get(auth_settings.cookie_name)
+    resolved_settings = auth_settings or await settings(session)
+    token = request.cookies.get(resolved_settings.cookie_name)
     if not token:
         auth = request.headers.get("authorization", "")
         if auth.lower().startswith("bearer "):
@@ -111,8 +139,13 @@ async def current_session(session: AsyncSession, request: Request | None) -> Aut
     return item
 
 
-async def current_user(session: AsyncSession, request: Request | None) -> AuthUser | None:
-    item = await current_session(session, request)
+async def current_user(
+    session: AsyncSession,
+    request: Request | None,
+    *,
+    auth_settings: AuthSettings | None = None,
+) -> AuthUser | None:
+    item = await current_session(session, request, auth_settings=auth_settings)
     if item is None:
         return None
     user = await repository.get_user(session, item.user_id)
@@ -144,10 +177,35 @@ async def change_password(session: AsyncSession, user: AuthUser, current_passwor
     await session.flush()
 
 
+async def _ensure_other_active_admin_exists(session: AsyncSession, exclude_user_id: UUID) -> None:
+    from sqlalchemy import func
+
+    remaining = int(
+        (
+            await session.execute(
+                select(func.count(AuthUser.id)).where(
+                    AuthUser.id != exclude_user_id,
+                    AuthUser.enabled.is_(True),
+                    AuthUser.role == "admin",
+                )
+            )
+        ).scalar_one()
+    )
+    if remaining == 0:
+        raise BadRequestError("Cannot disable or demote the last active admin")
+
+
 async def patch_user(session: AsyncSession, user_id: UUID, request: UserPatch) -> AuthUser:
     user = await repository.get_user(session, user_id)
     if user is None:
         raise NotFoundError("User not found")
+    removing_admin = (
+        user.enabled
+        and user.role == "admin"
+        and ((request.role is not None and request.role != "admin") or (request.enabled is False))
+    )
+    if removing_admin:
+        await _ensure_other_active_admin_exists(session, user.id)
     if request.username is not None and request.username.strip() and request.username.strip() != user.username:
         existing = await repository.get_user_by_username(session, request.username.strip())
         if existing and existing.id != user.id:
@@ -155,8 +213,12 @@ async def patch_user(session: AsyncSession, user_id: UUID, request: UserPatch) -
         user.username = request.username.strip()
     if request.display_name is not None:
         user.display_name = request.display_name
+    if request.role is not None:
+        user.role = request.role
     if request.enabled is not None:
         user.enabled = request.enabled
+        if not request.enabled:
+            await revoke_user_sessions(session, user.id)
     await session.flush()
     return user
 
@@ -165,6 +227,8 @@ async def set_user_enabled(session: AsyncSession, user_id: UUID, enabled: bool) 
     user = await repository.get_user(session, user_id)
     if user is None:
         raise NotFoundError("User not found")
+    if not enabled and user.enabled and user.role == "admin":
+        await _ensure_other_active_admin_exists(session, user.id)
     user.enabled = enabled
     if not enabled:
         await revoke_user_sessions(session, user.id)

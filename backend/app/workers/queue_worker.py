@@ -12,23 +12,32 @@ from app.core.config import get_settings
 from app.core.enums import HealthComponentType, HealthStatus
 from app.health.models import HealthCheck
 from app.integration_flows.models import IntegrationFlow  # noqa: F401
-from app.workers.runner import process_batch, process_once
+from app.workers.runner import claim_once, execute_claimed, process_once
 
 logger = logging.getLogger("omh.worker.queue")
 
 
 async def _run_once(worker: str) -> int:
     async with async_session() as session:
-        item = await process_once(session, worker=worker)
+        item = await claim_once(session, worker=worker)
+        queue_id = item.id if item is not None else None
         await session.commit()
-        return 1 if item else 0
+    if queue_id is None:
+        return 0
+    async with async_session() as session:
+        executed = await execute_claimed(session, queue_id, worker=worker)
+        await session.commit()
+        return 1 if executed is not None else 0
 
 
 async def _run_batch(worker: str, limit: int) -> int:
-    async with async_session() as session:
-        items = await process_batch(session, limit=limit, worker=worker)
-        await session.commit()
-        return len(items)
+    processed = 0
+    for _ in range(max(1, limit)):
+        count = await _run_once(worker)
+        if count == 0:
+            break
+        processed += count
+    return processed
 
 
 async def _heartbeat(worker: str, *, processed: int, status: HealthStatus = HealthStatus.OK) -> None:
@@ -53,6 +62,10 @@ async def _healthcheck(worker: str) -> None:
 
 async def _loop(worker: str, limit: int, interval: float) -> None:
     logger.warning("Queue worker started: worker=%s batch_limit=%s interval=%ss", worker, limit, interval)
+    try:
+        await _heartbeat(worker, processed=0)
+    except Exception as exc:
+        logger.exception("Queue worker initial heartbeat failed: worker=%s error=%s", worker, exc)
     while True:
         try:
             processed = await _run_batch(worker, limit)

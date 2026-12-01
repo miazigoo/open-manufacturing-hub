@@ -12,6 +12,7 @@ export function UserMenu() {
   const logout = useMutation({
     mutationFn: authApi.logout,
     onSettled: () => {
+      queryClient.clear();
       queryClient.invalidateQueries({ queryKey: AUTH_STATE_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: ['ui-navigation'] });
     },

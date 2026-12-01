@@ -237,3 +237,41 @@ async def test_db_backup_dir_override_via_environment_variable(client, tmp_path,
     response = await client.post("/api/production/backups/db")
     assert response.status_code == 200, response.text
     assert len(list(tmp_path.glob("omh-db-*.dump"))) == 1
+
+
+async def test_sql_console_handles_comments_literals_and_blocks_sensitive_tables(client):
+    literal_ok = await client.post(
+        "/api/sql-console/query",
+        json={"query": "SELECT 'delete' AS action_word -- trailing comment"},
+    )
+    assert literal_ok.status_code == 200, literal_ok.text
+    assert literal_ok.json()["rows"] == [{"action_word": "delete"}]
+
+    for blocked in (
+        "SELECT * FROM secrets",
+        "SELECT password_hash FROM auth_users",
+        "SELECT 1 /* unclosed",
+    ):
+        resp = await client.post("/api/sql-console/query", json={"query": blocked})
+        assert resp.status_code == 400, blocked
+
+
+async def test_inbox_patch_preserves_extracted_fields_and_csv_naive_date(client):
+    await _create_template(client)
+    recv = await client.post(
+        "/api/inbox/tsd-priemka",
+        json={"order_number": "Z-10", "warehouse": "MAIN", "qty": 5},
+    )
+    assert recv.status_code == 200
+    rec_id = (await client.get("/api/inbox-records")).json()["items"][0]["id"]
+
+    patched = await client.patch(
+        f"/api/inbox-records/{rec_id}",
+        json={"payload_json": {"order_number": "Z-11", "warehouse": "MAIN", "qty": "7"}},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["fields_json"] == {"order_number": "Z-11", "warehouse": "MAIN", "qty": 7.0}
+
+    csv_resp = await client.get("/api/inbox-records/export.csv", params={"date_to": "2030-01-01T00:00:00"})
+    assert csv_resp.status_code == 200
+    assert rec_id in csv_resp.text

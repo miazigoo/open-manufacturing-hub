@@ -1,4 +1,4 @@
-import { API_BASE_URL } from '../../api/client';
+import { publicApiUrl } from '../../api/client';
 import { CodeBlock } from '../../components/CodeBlock';
 import { CopyButton } from '../../components/product/CopyButton';
 import { SectionCard } from '../../components/product/SectionCard';
@@ -50,9 +50,9 @@ const oneCExample = `Соединение = Новый HTTPСоединение(
 Ответ = Соединение.ОтправитьДляОбработки(Запрос);`;
 
 export function EndpointTab() {
-  const url = `${API_BASE_URL.replace(/\/$/, '')}${endpointPath}`;
-  const busUrl = `${API_BASE_URL.replace(/\/$/, '')}${busEndpointPath}`;
-  const pullFromDnpUrl = `${API_BASE_URL.replace(/\/$/, '')}${pullFromDnpPath}`;
+  const url = publicApiUrl(endpointPath);
+  const busUrl = publicApiUrl(busEndpointPath);
+  const pullFromDnpUrl = publicApiUrl(pullFromDnpPath);
   const curl = `curl -X POST '${url}' \\
   -H 'Content-Type: application/json' \\
   -d '${base64Example.replaceAll("'", "'\\''")}'`;

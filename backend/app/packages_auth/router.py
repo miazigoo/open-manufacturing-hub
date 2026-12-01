@@ -9,14 +9,14 @@ from app.audit import service as audit_service
 from app.core.enums import AuditActorType
 from app.core.database import get_session
 from app.packages_auth import repository, service
-from app.packages_auth.dependencies import current_user_dep
+from app.packages_auth.dependencies import current_user_dep, require_admin_dep
 from app.packages_auth.schemas import AuthSessionRead, AuthSettingsPatch, AuthSettingsRead, AuthState, AuthUserRead, LoginRequest, PasswordChangeRequest, PasswordRecoveryRequest, UserCreate, UserCreated, UserPatch
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def created_payload(user, keys: list[str]) -> dict:
-    return {"id": user.id, "username": user.username, "display_name": user.display_name, "recovery_keys": keys}
+    return {"id": user.id, "username": user.username, "display_name": user.display_name, "role": user.role, "recovery_keys": keys}
 
 
 @router.get("/state", response_model=AuthState)
@@ -72,12 +72,12 @@ async def change_password(payload: PasswordChangeRequest, http_request: Request,
 
 
 @router.get("/users", response_model=list[AuthUserRead])
-async def users(_: object = Depends(current_user_dep), session: AsyncSession = Depends(get_session)):
+async def users(_: object = Depends(require_admin_dep), session: AsyncSession = Depends(get_session)):
     return await repository.list_users(session)
 
 
 @router.post("/users", response_model=UserCreated)
-async def create_user(payload: UserCreate, http_request: Request, actor=Depends(current_user_dep), session: AsyncSession = Depends(get_session)):
+async def create_user(payload: UserCreate, http_request: Request, actor=Depends(require_admin_dep), session: AsyncSession = Depends(get_session)):
     user, keys = await service.create_user(session, payload)
     await audit_service.record_change(session, request=http_request, actor={"actor_type": AuditActorType.USER, "actor_user_id": actor.id, "actor_username": actor.username, "actor_display_name": actor.display_name}, action="user.created", category="users", object_type="auth_user", object_id=user.id, object_name=user.username, before=None, after=audit_service.snapshot_model(user), summary=f"User {user.username} created", details={"recovery_keys_issued": len(keys)})
     await session.commit()
@@ -85,7 +85,7 @@ async def create_user(payload: UserCreate, http_request: Request, actor=Depends(
 
 
 @router.get("/users/{user_id}", response_model=AuthUserRead)
-async def get_user(user_id: UUID, _: object = Depends(current_user_dep), session: AsyncSession = Depends(get_session)):
+async def get_user(user_id: UUID, _: object = Depends(require_admin_dep), session: AsyncSession = Depends(get_session)):
     user = await repository.get_user(session, user_id)
     if user is None:
         from app.core.errors import NotFoundError
@@ -94,7 +94,7 @@ async def get_user(user_id: UUID, _: object = Depends(current_user_dep), session
 
 
 @router.patch("/users/{user_id}", response_model=AuthUserRead)
-async def patch_user(user_id: UUID, payload: UserPatch, http_request: Request, actor=Depends(current_user_dep), session: AsyncSession = Depends(get_session)):
+async def patch_user(user_id: UUID, payload: UserPatch, http_request: Request, actor=Depends(require_admin_dep), session: AsyncSession = Depends(get_session)):
     existing = await repository.get_user(session, user_id)
     before = audit_service.snapshot_model(existing) if existing else None
     user = await service.patch_user(session, user_id, payload)
@@ -104,7 +104,7 @@ async def patch_user(user_id: UUID, payload: UserPatch, http_request: Request, a
 
 
 @router.post("/users/{user_id}/disable", response_model=AuthUserRead)
-async def disable_user(user_id: UUID, http_request: Request, actor=Depends(current_user_dep), session: AsyncSession = Depends(get_session)):
+async def disable_user(user_id: UUID, http_request: Request, actor=Depends(require_admin_dep), session: AsyncSession = Depends(get_session)):
     existing = await repository.get_user(session, user_id)
     before = audit_service.snapshot_model(existing) if existing else None
     user = await service.set_user_enabled(session, user_id, False)
@@ -114,7 +114,7 @@ async def disable_user(user_id: UUID, http_request: Request, actor=Depends(curre
 
 
 @router.post("/users/{user_id}/enable", response_model=AuthUserRead)
-async def enable_user(user_id: UUID, http_request: Request, actor=Depends(current_user_dep), session: AsyncSession = Depends(get_session)):
+async def enable_user(user_id: UUID, http_request: Request, actor=Depends(require_admin_dep), session: AsyncSession = Depends(get_session)):
     existing = await repository.get_user(session, user_id)
     before = audit_service.snapshot_model(existing) if existing else None
     user = await service.set_user_enabled(session, user_id, True)
@@ -124,7 +124,7 @@ async def enable_user(user_id: UUID, http_request: Request, actor=Depends(curren
 
 
 @router.post("/users/{user_id}/reset-recovery-keys")
-async def reset_keys(user_id: UUID, http_request: Request, actor=Depends(current_user_dep), session: AsyncSession = Depends(get_session)):
+async def reset_keys(user_id: UUID, http_request: Request, actor=Depends(require_admin_dep), session: AsyncSession = Depends(get_session)):
     keys = await service.reset_recovery_keys(session, user_id)
     target = await repository.get_user(session, user_id)
     await audit_service.record_action(session, request=http_request, actor={"actor_type": AuditActorType.USER, "actor_user_id": actor.id, "actor_username": actor.username, "actor_display_name": actor.display_name}, action="user.recovery_keys_reset", category="users", object_type="auth_user", object_id=user_id, object_name=target.username if target else None, summary=f"Recovery keys reset for {target.username if target else user_id}", details={"recovery_keys_issued": len(keys)})
@@ -133,12 +133,12 @@ async def reset_keys(user_id: UUID, http_request: Request, actor=Depends(current
 
 
 @router.get("/sessions", response_model=list[AuthSessionRead])
-async def sessions(_: object = Depends(current_user_dep), session: AsyncSession = Depends(get_session)):
+async def sessions(_: object = Depends(require_admin_dep), session: AsyncSession = Depends(get_session)):
     return await repository.list_sessions(session)
 
 
 @router.post("/sessions/{session_id}/revoke", status_code=204)
-async def revoke_session(session_id: UUID, _: object = Depends(current_user_dep), session: AsyncSession = Depends(get_session)):
+async def revoke_session(session_id: UUID, _: object = Depends(require_admin_dep), session: AsyncSession = Depends(get_session)):
     item = await repository.get_session(session, session_id)
     if item is not None:
         item.revoked_at = service.now_utc()
@@ -147,12 +147,12 @@ async def revoke_session(session_id: UUID, _: object = Depends(current_user_dep)
 
 
 @router.get("/settings", response_model=AuthSettingsRead)
-async def get_settings(_: object = Depends(current_user_dep), session: AsyncSession = Depends(get_session)):
+async def get_settings(_: object = Depends(require_admin_dep), session: AsyncSession = Depends(get_session)):
     return await service.settings(session)
 
 
 @router.patch("/settings", response_model=AuthSettingsRead)
-async def patch_settings(payload: AuthSettingsPatch, _: object = Depends(current_user_dep), session: AsyncSession = Depends(get_session)):
+async def patch_settings(payload: AuthSettingsPatch, _: object = Depends(require_admin_dep), session: AsyncSession = Depends(get_session)):
     item = await service.update_settings(session, payload)
     await session.commit()
     return item

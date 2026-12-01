@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { API_BASE_URL } from '../api/client';
 import { uiApi } from '../api/ui';
+import { LoadingState } from './LoadingState';
 import { ProductionBanner } from './ProductionBanner';
 import { UserMenu } from '../features/auth/UserMenu';
 import { ContextHelpButton } from '../features/help/ContextHelpButton';
@@ -105,7 +106,9 @@ export function Layout() {
         <TopBar onCreateIntegration={() => setScenarioChooserOpen(true)} />
         <ProductionBanner />
         <div className="page-content">
-          <Outlet />
+          <Suspense fallback={<LoadingState label={t('common.loadingPage')} />}>
+            <Outlet />
+          </Suspense>
         </div>
       </main>
       {scenarioChooserOpen && <ScenarioChooser onClose={() => setScenarioChooserOpen(false)} />}

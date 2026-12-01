@@ -15,3 +15,9 @@ async def current_user_dep(request: Request, session: AsyncSession = Depends(get
     if user is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
     return user
+
+
+async def require_admin_dep(user: AuthUser = Depends(current_user_dep)) -> AuthUser:
+    if getattr(user, "role", "admin") != "admin":
+        raise HTTPException(status_code=403, detail="Admin role required")
+    return user

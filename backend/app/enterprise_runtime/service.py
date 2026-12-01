@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import re
 from typing import Any
 from uuid import UUID
 
@@ -513,6 +514,13 @@ def lock_item(item: IntegrationQueueMessage, worker: str) -> None:
     item.attempts += 1
 
 
+async def execute_claimed_item(session: AsyncSession, queue_id: UUID, worker: str) -> IntegrationQueueMessage | None:
+    item = await session.get(IntegrationQueueMessage, queue_id)
+    if item is None or item.status != EnterpriseQueueStatus.PROCESSING or item.locked_by != worker:
+        return None
+    return await process_locked_item(session, item)
+
+
 async def process_once(session: AsyncSession, worker: str = "manual-worker") -> IntegrationQueueMessage | None:
     item = await eligible_queue_item(session, worker)
     if item is None:
@@ -849,7 +857,23 @@ def _is_retryable(error_code: str, error_message: str) -> bool:
     text = f"{error_code} {error_message}".lower()
     if any(marker in text for marker in ("validation", "mapping", "lookup_not_found", "business_non_retryable", "business rejection")):
         return False
-    return any(marker in text for marker in ("retry", "timeout", "connection", "5", "maintenance", "printer", "offline", "pipeline_failed", "unexpected"))
+    if re.search(r"\b5\d{2}\b", text) or "http 5" in text or "status 5" in text:
+        return True
+    return any(
+        marker in text
+        for marker in (
+            "retry",
+            "timeout",
+            "connection",
+            "maintenance",
+            "printer",
+            "offline",
+            "pipeline_failed",
+            "unexpected",
+            "lease_expired",
+            "technical_retryable",
+        )
+    )
 
 
 def _latest_error_from_run(run: Any) -> str | None:

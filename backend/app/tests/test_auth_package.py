@@ -140,3 +140,39 @@ async def test_auth_does_not_wrap_integration_bus_inbound(client):
     inbound = await client.post('/api/bus/in/auth-public-inbound', json={'id': '1'})
     assert inbound.status_code == 200, inbound.text
     assert inbound.json()['event_id']
+
+
+async def test_auth_rbac_roles_and_last_admin_protection(client):
+    await install_auth(client)
+    await bootstrap_admin(client)
+    await login(client, 'admin', 'admin')
+
+    op = await client.post('/api/auth/users', json={'username': 'op1', 'password': 'pw', 'role': 'operator'})
+    vw = await client.post('/api/auth/users', json={'username': 'vw1', 'password': 'pw', 'role': 'viewer'})
+    assert op.status_code == 200 and op.json()['role'] == 'operator'
+    assert vw.status_code == 200 and vw.json()['role'] == 'viewer'
+
+    admin_id = (await client.get('/api/auth/me')).json()['id']
+    demote_last = await client.patch(f'/api/auth/users/{admin_id}', json={'role': 'operator'})
+    assert demote_last.status_code == 400
+    disable_last = await client.post(f'/api/auth/users/{admin_id}/disable')
+    assert disable_last.status_code == 400
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as viewer_client:
+        await login(viewer_client, 'vw1', 'pw')
+        assert (await viewer_client.get('/api/connectors')).status_code == 200
+        assert (await viewer_client.post('/api/queue', json={'business_object': 'Order', 'operation': 'sync'})).status_code == 403
+        assert (await viewer_client.get('/api/secrets')).status_code == 403
+        assert (await viewer_client.post('/api/sql-console/query', json={'query': 'SELECT 1'})).status_code == 403
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as op_client:
+        await login(op_client, 'op1', 'pw')
+        assert (await op_client.post('/api/queue', json={'business_object': 'Order', 'operation': 'sync'})).status_code == 200
+        assert (await op_client.get('/api/auth/users')).status_code == 403
+        assert (await op_client.post('/api/sql-console/query', json={'query': 'SELECT 1'})).status_code == 403
+        assert (await op_client.post('/api/production/backups/db')).status_code == 403
+        assert (await op_client.get('/api/mock-onec/hs/omh/health')).status_code == 200
+
+    unauth_mock = await client.post('/api/auth/logout')
+    assert unauth_mock.status_code == 204
+    assert (await client.get('/api/mock-onec/hs/omh/health')).status_code == 401
