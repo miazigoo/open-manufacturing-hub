@@ -845,3 +845,369 @@ def test_dnp_forward_timeout_scales_for_large_pools():
     # 5000 codes -> 120 + 750 = 870
     assert service._dnp_forward_timeout_seconds(600.0, 5000) == 870.0
     assert service._dnp_forward_timeout_seconds(600.0, 50_000) == 1800.0
+
+
+async def test_marking_code_pool_auto_retry_on_http_500_with_exponential_backoff(client, tmp_path, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+    from app.core.config import get_settings
+    from app.core.database import async_session
+    from app.marking_code_pools import service
+
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_EXPORT_DIR", str(tmp_path))
+    monkeypatch.setenv("OMH_DNP_CHZ_CODE_POOL_IMPORT_URL", "http://dnp.local/import")
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_FORWARD_RETRY_ENABLED", "true")
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_FORWARD_RETRY_MAX_ATTEMPTS", "3")
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_FORWARD_RETRY_BASE_DELAY_SECONDS", "60")
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_FORWARD_RETRY_MAX_DELAY_SECONDS", "300")
+    get_settings.cache_clear()
+
+    outcomes = [
+        (500, "<html>500 Internal Server Error</html>", None),
+        (500, "<html>500 still failing</html>", None),
+        (200, '{"ok": true}', {"ok": True, "created_count": 1, "updated_count": 0}),
+    ]
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, status_code, text, body):
+            self.status_code = status_code
+            self.text = text
+            self._body = body
+
+        def json(self):
+            return self._body
+
+    class FakeAsyncClient:
+        def __init__(self, *, timeout):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, *, json, headers):
+            calls.append({"url": url, "json": json, "headers": headers})
+            status_code, text, body = outcomes.pop(0)
+            return FakeResponse(status_code, text, body)
+
+    monkeypatch.setattr(service.httpx, "AsyncClient", FakeAsyncClient)
+    package = await client.post("/api/packages/omh-package-onec/install", json={"install_demo_data": False})
+    assert package.status_code == 200, package.text
+    code_b64 = _full_code_base64(b"0104646151697186215_<qlk<ZbCWFP>W2)foU" + bytes([29]) + b"93lzhU")
+
+    export = await client.post(
+        "/api/marking-code-pools/onec/export-file",
+        json={
+            "order_number": "261984/6940",
+            "full_codes_base64": [code_b64],
+            "actions_override": {"external_forward": True, "laser_file": False},
+        },
+    )
+    assert export.status_code == 200, export.text
+    export_id = export.json()["export"]["id"]
+    assert export.json()["export"]["status"] == "partial_success"
+    retry_meta = export.json()["export"]["metadata_json"]["forward_retry"]
+    assert retry_meta["status"] == "scheduled"
+    assert retry_meta["attempts"] == 0
+    assert retry_meta["max_attempts"] == 3
+    assert retry_meta["last_http_status"] == 500
+    first_due = datetime.fromisoformat(retry_meta["next_retry_at"])
+
+    # Before next_retry_at: nothing should be retried
+    async with async_session() as session:
+        early = await service.process_due_forward_retries(session, now=first_due - timedelta(seconds=5))
+        await session.commit()
+    assert early["processed"] == 0
+    assert len(calls) == 1
+
+    # At first_due: attempt #1 fails with 500 -> rescheduled with 120s backoff
+    async with async_session() as session:
+        first_run = await service.process_due_forward_retries(session, now=first_due)
+        await session.commit()
+    assert first_run["processed"] == 1
+    assert first_run["rescheduled"] == 1
+    assert first_run["items"][0]["attempts"] == 1
+    second_due = datetime.fromisoformat(first_run["items"][0]["next_retry_at"])
+    assert int((second_due - first_due).total_seconds()) == 120
+
+    # At second_due: attempt #2 succeeds -> export becomes forwarded, no forward_retry leaked in metadata
+    async with async_session() as session:
+        second_run = await service.process_due_forward_retries(session, now=second_due)
+        await session.commit()
+    assert second_run["processed"] == 1
+    assert second_run["succeeded"] == 1
+    assert len(calls) == 3
+    assert calls[2]["json"]["payload"]["full_codes_base64"] == [code_b64]
+    assert "forward_retry" not in (calls[2]["json"]["payload"].get("metadata") or {})
+
+    details = await client.get(f"/api/marking-code-pools/exports/{export_id}")
+    assert details.status_code == 200
+    assert details.json()["status"] == "forwarded"
+    assert details.json()["forwarded_at"] is not None
+    assert details.json()["metadata_json"]["forward_retry"]["status"] == "succeeded"
+    assert details.json()["metadata_json"]["forward_retry"]["attempts"] == 2
+    assert details.json()["metadata_json"]["forward_retry"]["next_retry_at"] is None
+    get_settings.cache_clear()
+
+
+async def test_marking_code_pool_auto_retry_handles_timeout_exhaustion_and_non_retryable_400(client, tmp_path, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+    from app.core.config import get_settings
+    from app.core.database import async_session
+    from app.marking_code_pools import service
+    from app.marking_code_pools.models import MarkingCodePoolExport
+
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_EXPORT_DIR", str(tmp_path))
+    monkeypatch.setenv("OMH_DNP_CHZ_CODE_POOL_IMPORT_URL", "http://dnp.local/import")
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_FORWARD_RETRY_ENABLED", "true")
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_FORWARD_RETRY_MAX_ATTEMPTS", "2")
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_FORWARD_RETRY_BASE_DELAY_SECONDS", "30")
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_FORWARD_RETRY_MAX_DELAY_SECONDS", "120")
+    get_settings.cache_clear()
+
+    mode = {"kind": "http_400"}
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, status_code, text):
+            self.status_code = status_code
+            self.text = text
+
+        def json(self):
+            return {"ok": False}
+
+    class FakeAsyncClient:
+        def __init__(self, *, timeout):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, *, json, headers):
+            calls.append(json["payload"]["order_number"])
+            if mode["kind"] == "http_400":
+                return FakeResponse(400, '{"ok": false, "error_code": "OMH_BAD_PAYLOAD"}')
+            raise service.httpx.ReadTimeout("read timed out")
+
+    monkeypatch.setattr(service.httpx, "AsyncClient", FakeAsyncClient)
+    package = await client.post("/api/packages/omh-package-onec/install", json={"install_demo_data": False})
+    assert package.status_code == 200, package.text
+    code_b64 = _full_code_base64(b"0104646151697186215_<qlk<ZbCWFP>W2)foU" + bytes([29]) + b"93lzhU")
+
+    # 1. HTTP 400 -> marked non_retryable, never retried automatically
+    bad_export = await client.post(
+        "/api/marking-code-pools/onec/export-file",
+        json={
+            "order_number": "BAD-ORDER",
+            "full_codes_base64": [code_b64],
+            "actions_override": {"external_forward": True, "laser_file": False},
+        },
+    )
+    assert bad_export.status_code == 200
+    assert bad_export.json()["export"]["metadata_json"]["forward_retry"]["status"] == "non_retryable"
+    assert bad_export.json()["export"]["metadata_json"]["forward_retry"]["next_retry_at"] is None
+
+    # 2. Historical partial_success without forward_retry -> ignored by automatic worker
+    async with async_session() as session:
+        legacy = MarkingCodePoolExport(
+            source_system="1c",
+            order_number="260001/0001",
+            file_name="legacy.txt",
+            file_path=str(tmp_path / "legacy.txt"),
+            total_codes=1,
+            content_sha256="0" * 64,
+            status="partial_success",
+            error_message="external_forward: HTTP 500",
+            metadata_json={"actions": {"external_forward": {"status": "failed", "http_status": 500}}},
+        )
+        session.add(legacy)
+        await session.commit()
+
+    # 3. Timeout -> scheduled and exhausted after max_attempts=2
+    mode["kind"] = "timeout"
+    timeout_export = await client.post(
+        "/api/marking-code-pools/onec/export-file",
+        json={
+            "order_number": "261669/7253",
+            "full_codes_base64": [code_b64],
+            "actions_override": {"external_forward": True, "laser_file": False},
+        },
+    )
+    assert timeout_export.status_code == 200
+    t_id = timeout_export.json()["export"]["id"]
+    t_retry = timeout_export.json()["export"]["metadata_json"]["forward_retry"]
+    assert t_retry["status"] == "scheduled"
+    due1 = datetime.fromisoformat(t_retry["next_retry_at"])
+
+    async with async_session() as session:
+        r1 = await service.process_due_forward_retries(session, now=due1)
+        await session.commit()
+    assert r1["processed"] == 1
+    assert r1["rescheduled"] == 1
+    due2 = datetime.fromisoformat(r1["items"][0]["next_retry_at"])
+    assert int((due2 - due1).total_seconds()) == 60
+
+    async with async_session() as session:
+        r2 = await service.process_due_forward_retries(session, now=due2)
+        await session.commit()
+    assert r2["processed"] == 1
+    assert r2["exhausted"] == 1
+
+    # Further sweeps do nothing (BAD-ORDER, legacy, and exhausted 261669/7253 are all skipped)
+    async with async_session() as session:
+        r3 = await service.process_due_forward_retries(session, now=due2 + timedelta(hours=2))
+        await session.commit()
+    assert r3["processed"] == 0
+    assert calls == ["BAD-ORDER", "261669/7253", "261669/7253", "261669/7253"]
+
+    details = await client.get(f"/api/marking-code-pools/exports/{t_id}")
+    assert details.json()["status"] == "partial_success"
+    assert details.json()["metadata_json"]["forward_retry"]["status"] == "exhausted"
+    assert details.json()["metadata_json"]["forward_retry"]["attempts"] == 2
+    assert details.json()["metadata_json"]["forward_retry"]["next_retry_at"] is None
+    get_settings.cache_clear()
+
+
+async def test_marking_code_pool_manual_retry_clears_scheduled_auto_retry(client, tmp_path, monkeypatch):
+    from app.core.config import get_settings
+    from app.marking_code_pools import service
+
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_EXPORT_DIR", str(tmp_path))
+    monkeypatch.setenv("OMH_DNP_CHZ_CODE_POOL_IMPORT_URL", "http://dnp.local/import")
+    get_settings.cache_clear()
+
+    state = {"fail": True}
+
+    class FakeResponse:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self.text = str(body)
+            self._body = body
+
+        def json(self):
+            return self._body
+
+    class FakeAsyncClient:
+        def __init__(self, *, timeout):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, *, json, headers):
+            if state["fail"]:
+                return FakeResponse(503, {"ok": False})
+            return FakeResponse(200, {"ok": True, "created_count": 1})
+
+    monkeypatch.setattr(service.httpx, "AsyncClient", FakeAsyncClient)
+    package = await client.post("/api/packages/omh-package-onec/install", json={"install_demo_data": False})
+    assert package.status_code == 200, package.text
+    code_b64 = _full_code_base64(b"0104646151697186215_<qlk<ZbCWFP>W2)foU" + bytes([29]) + b"93lzhU")
+
+    export = await client.post(
+        "/api/marking-code-pools/onec/export-file",
+        json={
+            "order_number": "261984/6940",
+            "full_codes_base64": [code_b64],
+            "actions_override": {"external_forward": True, "laser_file": False},
+        },
+    )
+    export_id = export.json()["export"]["id"]
+    assert export.json()["export"]["metadata_json"]["forward_retry"]["status"] == "scheduled"
+
+    state["fail"] = False
+    manual = await client.post(f"/api/marking-code-pools/exports/{export_id}/retry-forward")
+    assert manual.status_code == 200
+    assert manual.json()["success"] is True
+
+    details = await client.get(f"/api/marking-code-pools/exports/{export_id}")
+    assert details.json()["status"] == "forwarded"
+    assert details.json()["metadata_json"]["forward_retry"]["status"] == "succeeded"
+    assert details.json()["metadata_json"]["forward_retry"]["next_retry_at"] is None
+    get_settings.cache_clear()
+
+
+async def test_queue_worker_forward_retry_sweep_and_stale_claim_recovery(client, tmp_path, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+    from uuid import UUID
+    from app.core.config import get_settings
+    from app.core.database import async_session
+    from app.marking_code_pools import service
+    from app.marking_code_pools.models import MarkingCodePoolExport
+    from app.workers import queue_worker
+
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_EXPORT_DIR", str(tmp_path))
+    monkeypatch.setenv("OMH_DNP_CHZ_CODE_POOL_IMPORT_URL", "http://dnp.local/import")
+    monkeypatch.setenv("OMH_MARKING_CODE_POOL_FORWARD_RETRY_BASE_DELAY_SECONDS", "1")
+    get_settings.cache_clear()
+
+    state = {"fail": True}
+
+    class FakeResponse:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self.text = str(body)
+            self._body = body
+
+        def json(self):
+            return self._body
+
+    class FakeAsyncClient:
+        def __init__(self, *, timeout):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, *, json, headers):
+            if state["fail"]:
+                return FakeResponse(502, {"ok": False})
+            return FakeResponse(200, {"ok": True, "created_count": 1})
+
+    monkeypatch.setattr(service.httpx, "AsyncClient", FakeAsyncClient)
+    package = await client.post("/api/packages/omh-package-onec/install", json={"install_demo_data": False})
+    assert package.status_code == 200, package.text
+    code_b64 = _full_code_base64(b"0104646151697186215_<qlk<ZbCWFP>W2)foU" + bytes([29]) + b"93lzhU")
+
+    export = await client.post(
+        "/api/marking-code-pools/onec/export-file",
+        json={
+            "order_number": "261984/6940",
+            "full_codes_base64": [code_b64],
+            "actions_override": {"external_forward": True, "laser_file": False},
+        },
+    )
+    export_id = UUID(export.json()["export"]["id"])
+
+    # Simulate a crashed worker leaving status=in_progress with a stale claimed_at
+    async with async_session() as session:
+        rec = await session.get(MarkingCodePoolExport, export_id)
+        meta = dict(rec.metadata_json or {})
+        retry_meta = dict(meta["forward_retry"])
+        retry_meta["status"] = "in_progress"
+        retry_meta["claimed_at"] = (datetime.now(UTC) - timedelta(seconds=service.STALE_FORWARD_RETRY_CLAIM_SECONDS + 10)).isoformat()
+        meta["forward_retry"] = retry_meta
+        rec.metadata_json = meta
+        await session.commit()
+
+    state["fail"] = False
+    processed = await queue_worker._maybe_run_marking_code_pool_forward_retries(limit=5)
+    assert processed == 1
+
+    details = await client.get(f"/api/marking-code-pools/exports/{export_id}")
+    assert details.status_code == 200
+    assert details.json()["status"] == "forwarded"
+    assert details.json()["metadata_json"]["forward_retry"]["status"] == "succeeded"
+    assert details.json()["metadata_json"]["forward_retry"]["attempts"] == 1
+    get_settings.cache_clear()

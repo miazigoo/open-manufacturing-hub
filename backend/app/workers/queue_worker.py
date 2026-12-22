@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.enums import HealthComponentType, HealthStatus
 from app.health.models import HealthCheck
 from app.integration_flows.models import IntegrationFlow  # noqa: F401
+from app.marking_code_pools import service as marking_code_pool_service
 from app.retention import service as retention_service
 from app.workers.runner import claim_once, execute_claimed, process_once
 
@@ -62,6 +63,34 @@ async def _healthcheck(worker: str) -> None:
             raise SystemExit(result["message"])
 
 
+async def _maybe_run_marking_code_pool_forward_retries(limit: int | None = None) -> int:
+    processed = 0
+    try:
+        batch_limit = max(1, int(limit if limit is not None else get_settings().marking_code_pool_forward_retry_batch_size))
+        for _ in range(batch_limit):
+            async with async_session() as session:
+                export_id = await marking_code_pool_service.claim_due_forward_retry(session)
+                await session.commit()
+            if export_id is None:
+                break
+            async with async_session() as session:
+                result = await marking_code_pool_service.retry_forward(session, export_id, automatic=True)
+                await session.commit()
+            processed += 1
+            retry_meta = result.get("forward_retry") or {}
+            logger.warning(
+                "Marking code pool forward retry finished: export_id=%s success=%s retry_status=%s attempts=%s next_retry_at=%s",
+                export_id,
+                result.get("success"),
+                retry_meta.get("status"),
+                retry_meta.get("attempts"),
+                retry_meta.get("next_retry_at"),
+            )
+    except Exception as exc:
+        logger.exception("Marking code pool forward retry sweep failed: error=%s", exc)
+    return processed
+
+
 async def _maybe_run_scheduled_retention() -> None:
     try:
         async with async_session() as session:
@@ -85,9 +114,14 @@ async def _loop(worker: str, limit: int, interval: float) -> None:
     except Exception as exc:
         logger.exception("Queue worker initial heartbeat failed: worker=%s error=%s", worker, exc)
     last_retention_check = 0.0
+    last_forward_retry_check = 0.0
     while True:
         try:
             processed = await _run_batch(worker, limit)
+            now_monotonic = time.monotonic()
+            if now_monotonic - last_forward_retry_check >= 15.0:
+                last_forward_retry_check = now_monotonic
+                processed += await _maybe_run_marking_code_pool_forward_retries()
             await _heartbeat(worker, processed=processed)
             logger.info("Queue worker cycle: worker=%s processed=%s", worker, processed)
         except Exception as exc:

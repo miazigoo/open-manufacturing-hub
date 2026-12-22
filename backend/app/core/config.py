@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     # Large CHZ pools (3k+ codes) regularly need several minutes on DnP.
     # 180s caused false "forward failed" while DnP had already accepted the pool.
     dnp_request_timeout_seconds: float = Field(default=600.0, validation_alias=AliasChoices("DNP_REQUEST_TIMEOUT_SECONDS", "OMH_DNP_REQUEST_TIMEOUT_SECONDS"))
+    marking_code_pool_forward_retry_enabled: bool = Field(default=True, validation_alias=AliasChoices("MARKING_CODE_POOL_FORWARD_RETRY_ENABLED", "OMH_MARKING_CODE_POOL_FORWARD_RETRY_ENABLED"))
+    marking_code_pool_forward_retry_max_attempts: int = Field(default=5, validation_alias=AliasChoices("MARKING_CODE_POOL_FORWARD_RETRY_MAX_ATTEMPTS", "OMH_MARKING_CODE_POOL_FORWARD_RETRY_MAX_ATTEMPTS"))
+    marking_code_pool_forward_retry_base_delay_seconds: int = Field(default=60, validation_alias=AliasChoices("MARKING_CODE_POOL_FORWARD_RETRY_BASE_DELAY_SECONDS", "OMH_MARKING_CODE_POOL_FORWARD_RETRY_BASE_DELAY_SECONDS"))
+    marking_code_pool_forward_retry_max_delay_seconds: int = Field(default=1800, validation_alias=AliasChoices("MARKING_CODE_POOL_FORWARD_RETRY_MAX_DELAY_SECONDS", "OMH_MARKING_CODE_POOL_FORWARD_RETRY_MAX_DELAY_SECONDS"))
+    marking_code_pool_forward_retry_batch_size: int = Field(default=5, validation_alias=AliasChoices("MARKING_CODE_POOL_FORWARD_RETRY_BATCH_SIZE", "OMH_MARKING_CODE_POOL_FORWARD_RETRY_BATCH_SIZE"))
     chz_laser_file_enabled: bool = Field(default=True, validation_alias=AliasChoices("CHZ_LASER_FILE_ENABLED", "OMH_CHZ_LASER_FILE_ENABLED"))
     chz_laser_smb_unc: str = Field(default="", validation_alias=AliasChoices("CHZ_LASER_SMB_UNC", "OMH_CHZ_LASER_SMB_UNC"))
     chz_laser_smb_username: str = Field(default="guest", validation_alias=AliasChoices("CHZ_LASER_SMB_USERNAME", "OMH_CHZ_LASER_SMB_USERNAME"))

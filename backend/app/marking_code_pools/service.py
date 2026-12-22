@@ -6,11 +6,12 @@ import hashlib
 import os
 from pathlib import Path
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -48,6 +49,11 @@ class MarkingCodePoolRuntimeConfig:
     laser_smb_require_signing: bool
     laser_smb_require_secure_negotiate: bool
     response_success_mode: str
+    forward_retry_enabled: bool = True
+    forward_retry_max_attempts: int = 5
+    forward_retry_base_delay_seconds: int = 60
+    forward_retry_max_delay_seconds: int = 1800
+    forward_retry_batch_size: int = 5
 
 
 @dataclass(frozen=True)
@@ -235,6 +241,10 @@ async def _export_segment(
     if dnp_forward is not None:
         record.forwarded_at = datetime.now(UTC)
         record.metadata_json = {**record.metadata_json, "dnp_forward": dnp_forward}
+    elif actions["local_outbox"].get("status") == "success" and forward_action.get("status") == "failed":
+        retry_state = _initial_forward_retry_state(config, forward_action, now=datetime.now(UTC))
+        if retry_state is not None:
+            record.metadata_json = {**record.metadata_json, "forward_retry": retry_state}
     await session.flush()
     return record, dnp_forward
 
@@ -587,25 +597,52 @@ async def test_forward(session: AsyncSession, *, send_test_request: bool = False
     }
 
 
-async def retry_forward(session: AsyncSession, export_id: UUID) -> dict[str, Any]:
+async def retry_forward(
+    session: AsyncSession,
+    export_id: UUID,
+    *,
+    automatic: bool = False,
+    now: datetime | None = None,
+) -> dict[str, Any]:
     record = await session.get(MarkingCodePoolExport, export_id)
     if record is None:
         raise NotFoundError("Marking code pool export not found")
     config = await _runtime_config(session)
+    current_time = now or datetime.now(UTC)
     path = _safe_export_path(record, config)
     if not path.exists() or not path.is_file():
+        action = {"status": "failed", "path": str(path), "error": "Export file not found"}
+        if automatic:
+            _update_forward_retry_state(
+                record,
+                config,
+                action,
+                now=current_time,
+                automatic=True,
+                terminal_error=True,
+            )
+            await session.flush()
         return {
             "success": False,
             "status": "failed",
             "message": "Export file not found on disk.",
             "error_code": "EXPORT_FILE_NOT_FOUND",
-            "action": {"status": "failed", "path": str(path), "error": "Export file not found"},
+            "action": action,
         }
     try:
         codes, full_codes_base64 = _codes_from_export_file(path)
     except BadRequestError as exc:
         action = {"status": "failed", "path": str(path), "error": str(exc)}
         _store_retry_action(record, "external_forward", action)
+        if automatic:
+            _update_forward_retry_state(
+                record,
+                config,
+                action,
+                now=current_time,
+                automatic=True,
+                terminal_error=True,
+            )
         await session.flush()
         return {"success": False, "status": "failed", "message": str(exc), "error_code": "EXPORT_FILE_INVALID", "action": action}
 
@@ -633,8 +670,9 @@ async def retry_forward(session: AsyncSession, export_id: UUID) -> dict[str, Any
         action = await _forward_to_dnp_if_configured(config, record, request, codes)
     _store_retry_action(record, "external_forward", action)
     if action.get("status") == "success":
-        record.forwarded_at = datetime.now(UTC)
+        record.forwarded_at = current_time
         record.metadata_json = {**(record.metadata_json or {}), "dnp_forward": action.get("response")}
+    _update_forward_retry_state(record, config, action, now=current_time, automatic=automatic)
     await session.flush()
     return {
         "success": action.get("status") == "success",
@@ -642,7 +680,260 @@ async def retry_forward(session: AsyncSession, export_id: UUID) -> dict[str, Any
         "message": "External forward retry finished.",
         "error_code": None if action.get("status") == "success" else "EXTERNAL_FORWARD_FAILED",
         "action": action,
+        "forward_retry": (record.metadata_json or {}).get("forward_retry"),
     }
+
+
+STALE_FORWARD_RETRY_CLAIM_SECONDS = 2100
+
+
+def is_retryable_forward_action(action: dict[str, Any] | None) -> bool:
+    if not isinstance(action, dict) or action.get("status") != "failed":
+        return False
+    error_text = str(action.get("error") or "")
+    if "has no url" in error_text.lower():
+        return False
+    http_status = action.get("http_status")
+    if http_status is None:
+        return True
+    if isinstance(http_status, int):
+        return http_status >= 500 or http_status in (408, 429)
+    return False
+
+
+def forward_retry_delay_seconds(attempt: int, *, base_delay_seconds: int, max_delay_seconds: int) -> int:
+    base = max(1, int(base_delay_seconds))
+    cap = max(base, int(max_delay_seconds))
+    step = max(1, int(attempt))
+    return min(base * (2 ** (step - 1)), cap)
+
+
+def _parse_iso_datetime(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+
+
+def _initial_forward_retry_state(
+    config: MarkingCodePoolRuntimeConfig,
+    forward_action: dict[str, Any],
+    *,
+    now: datetime,
+) -> dict[str, Any] | None:
+    if not config.forward_retry_enabled or config.forward_retry_max_attempts <= 0:
+        return None
+    error_text = str(forward_action.get("error") or "")[:500] or None
+    http_status = forward_action.get("http_status")
+    if not is_retryable_forward_action(forward_action):
+        return {
+            "status": "non_retryable",
+            "attempts": 0,
+            "max_attempts": config.forward_retry_max_attempts,
+            "next_retry_at": None,
+            "last_attempt_at": now.isoformat(),
+            "last_error": error_text,
+            "last_http_status": http_status,
+        }
+    delay = forward_retry_delay_seconds(
+        1,
+        base_delay_seconds=config.forward_retry_base_delay_seconds,
+        max_delay_seconds=config.forward_retry_max_delay_seconds,
+    )
+    return {
+        "status": "scheduled",
+        "attempts": 0,
+        "max_attempts": config.forward_retry_max_attempts,
+        "next_retry_at": (now + timedelta(seconds=delay)).isoformat(),
+        "last_attempt_at": now.isoformat(),
+        "last_error": error_text,
+        "last_http_status": http_status,
+    }
+
+
+def _update_forward_retry_state(
+    record: MarkingCodePoolExport,
+    config: MarkingCodePoolRuntimeConfig,
+    action: dict[str, Any],
+    *,
+    now: datetime,
+    automatic: bool,
+    terminal_error: bool = False,
+) -> None:
+    metadata = dict(record.metadata_json or {})
+    existing = metadata.get("forward_retry")
+    if not automatic and not isinstance(existing, dict):
+        return
+    prev = dict(existing) if isinstance(existing, dict) else {}
+    prev_attempts = int(prev.get("attempts") or 0)
+    max_attempts = int(prev.get("max_attempts") or config.forward_retry_max_attempts)
+    attempts = prev_attempts + 1 if automatic else prev_attempts
+    action_status = action.get("status")
+    error_text = str(action.get("error") or "")[:500] or None
+    http_status = action.get("http_status")
+
+    if action_status == "success":
+        state = {
+            **prev,
+            "status": "succeeded",
+            "attempts": attempts,
+            "max_attempts": max_attempts,
+            "next_retry_at": None,
+            "claimed_at": None,
+            "last_attempt_at": now.isoformat(),
+            "succeeded_at": now.isoformat(),
+            "last_error": None,
+            "last_http_status": None,
+        }
+    elif not automatic:
+        state = {
+            **prev,
+            "claimed_at": None,
+            "last_attempt_at": now.isoformat(),
+            "last_error": error_text,
+            "last_http_status": http_status,
+        }
+    elif terminal_error or not is_retryable_forward_action(action):
+        state = {
+            **prev,
+            "status": "non_retryable",
+            "attempts": attempts,
+            "max_attempts": max_attempts,
+            "next_retry_at": None,
+            "claimed_at": None,
+            "last_attempt_at": now.isoformat(),
+            "last_error": error_text,
+            "last_http_status": http_status,
+        }
+    elif attempts >= max_attempts:
+        state = {
+            **prev,
+            "status": "exhausted",
+            "attempts": attempts,
+            "max_attempts": max_attempts,
+            "next_retry_at": None,
+            "claimed_at": None,
+            "last_attempt_at": now.isoformat(),
+            "last_error": error_text,
+            "last_http_status": http_status,
+        }
+    else:
+        delay = forward_retry_delay_seconds(
+            attempts + 1,
+            base_delay_seconds=config.forward_retry_base_delay_seconds,
+            max_delay_seconds=config.forward_retry_max_delay_seconds,
+        )
+        state = {
+            **prev,
+            "status": "scheduled",
+            "attempts": attempts,
+            "max_attempts": max_attempts,
+            "next_retry_at": (now + timedelta(seconds=delay)).isoformat(),
+            "claimed_at": None,
+            "last_attempt_at": now.isoformat(),
+            "last_error": error_text,
+            "last_http_status": http_status,
+        }
+    metadata["forward_retry"] = state
+    record.metadata_json = metadata
+
+
+def _is_forward_retry_due(record: MarkingCodePoolExport, now: datetime) -> bool:
+    retry_meta = (record.metadata_json or {}).get("forward_retry")
+    if not isinstance(retry_meta, dict):
+        return False
+    status = retry_meta.get("status")
+    if status == "scheduled":
+        due_at = _parse_iso_datetime(retry_meta.get("next_retry_at"))
+        return due_at is not None and due_at <= now
+    if status == "in_progress":
+        claimed_at = _parse_iso_datetime(retry_meta.get("claimed_at"))
+        if claimed_at is None:
+            return True
+        return claimed_at + timedelta(seconds=STALE_FORWARD_RETRY_CLAIM_SECONDS) <= now
+    return False
+
+
+async def claim_due_forward_retry(
+    session: AsyncSession,
+    *,
+    now: datetime | None = None,
+) -> UUID | None:
+    config = await _runtime_config(session)
+    if not config.forward_retry_enabled or config.forward_retry_max_attempts <= 0:
+        return None
+    current_time = now or datetime.now(UTC)
+    stmt = (
+        select(MarkingCodePoolExport)
+        .where(MarkingCodePoolExport.status.in_(["partial_success", "failed"]))
+        .order_by(MarkingCodePoolExport.created_at.asc())
+    )
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        stmt = stmt.with_for_update(skip_locked=True)
+    result = await session.execute(stmt)
+    for record in result.scalars().all():
+        if not _is_forward_retry_due(record, current_time):
+            continue
+        metadata = dict(record.metadata_json or {})
+        retry_meta = dict(metadata.get("forward_retry") or {})
+        retry_meta["status"] = "in_progress"
+        retry_meta["claimed_at"] = current_time.isoformat()
+        metadata["forward_retry"] = retry_meta
+        record.metadata_json = metadata
+        await session.flush()
+        return record.id
+    return None
+
+
+async def process_due_forward_retries(
+    session: AsyncSession,
+    *,
+    limit: int | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    config = await _runtime_config(session)
+    summary: dict[str, Any] = {
+        "processed": 0,
+        "succeeded": 0,
+        "rescheduled": 0,
+        "exhausted": 0,
+        "non_retryable": 0,
+        "items": [],
+    }
+    if not config.forward_retry_enabled or config.forward_retry_max_attempts <= 0:
+        return summary
+    batch_limit = max(1, int(limit if limit is not None else config.forward_retry_batch_size))
+    current_time = now or datetime.now(UTC)
+    for _ in range(batch_limit):
+        export_id = await claim_due_forward_retry(session, now=current_time)
+        if export_id is None:
+            break
+        result = await retry_forward(session, export_id, automatic=True, now=current_time)
+        retry_meta = result.get("forward_retry") or {}
+        retry_status = str(retry_meta.get("status") or ("succeeded" if result.get("success") else "unknown"))
+        summary["processed"] += 1
+        if retry_status == "succeeded":
+            summary["succeeded"] += 1
+        elif retry_status == "scheduled":
+            summary["rescheduled"] += 1
+        elif retry_status == "exhausted":
+            summary["exhausted"] += 1
+        elif retry_status == "non_retryable":
+            summary["non_retryable"] += 1
+        summary["items"].append(
+            {
+                "export_id": str(export_id),
+                "success": bool(result.get("success")),
+                "retry_status": retry_status,
+                "attempts": retry_meta.get("attempts"),
+                "next_retry_at": retry_meta.get("next_retry_at"),
+            }
+        )
+    return summary
 
 
 async def retry_laser_copy(session: AsyncSession, export_id: UUID) -> dict[str, Any]:
@@ -719,6 +1010,31 @@ async def _runtime_config(session: AsyncSession) -> MarkingCodePoolRuntimeConfig
         response_success_mode=_normalize_success_mode(
             _config_str(values, "MARKING_CODE_POOL_RESPONSE_SUCCESS_MODE", "partial_success_allowed")
         ),
+        forward_retry_enabled=_config_bool(
+            values,
+            "MARKING_CODE_POOL_FORWARD_RETRY_ENABLED",
+            settings.marking_code_pool_forward_retry_enabled,
+        ),
+        forward_retry_max_attempts=_config_int(
+            values,
+            "MARKING_CODE_POOL_FORWARD_RETRY_MAX_ATTEMPTS",
+            settings.marking_code_pool_forward_retry_max_attempts,
+        ),
+        forward_retry_base_delay_seconds=_config_int(
+            values,
+            "MARKING_CODE_POOL_FORWARD_RETRY_BASE_DELAY_SECONDS",
+            settings.marking_code_pool_forward_retry_base_delay_seconds,
+        ),
+        forward_retry_max_delay_seconds=_config_int(
+            values,
+            "MARKING_CODE_POOL_FORWARD_RETRY_MAX_DELAY_SECONDS",
+            settings.marking_code_pool_forward_retry_max_delay_seconds,
+        ),
+        forward_retry_batch_size=_config_int(
+            values,
+            "MARKING_CODE_POOL_FORWARD_RETRY_BATCH_SIZE",
+            settings.marking_code_pool_forward_retry_batch_size,
+        ),
     )
 
 
@@ -773,6 +1089,14 @@ def _config_float(values: dict[str, Any], key: str, fallback: float) -> float:
     value = values.get(key, values.get(f"OMH_{key}", _env_value(key, fallback)))
     try:
         return float(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _config_int(values: dict[str, Any], key: str, fallback: int) -> int:
+    value = values.get(key, values.get(f"OMH_{key}", _env_value(key, fallback)))
+    try:
+        return int(value)
     except (TypeError, ValueError):
         return fallback
 
@@ -1193,7 +1517,7 @@ def _codes_from_export_file(path: Path) -> tuple[list[str], list[str]]:
 
 
 def _business_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
-    internal_keys = {"actions", "action_plan", "response", "dnp_forward", "external_forward", "export_root", "segments", "segment", "pool_group_id", "routing_rule_id", "routing_targets"}
+    internal_keys = {"actions", "action_plan", "response", "dnp_forward", "external_forward", "forward_retry", "export_root", "segments", "segment", "pool_group_id", "routing_rule_id", "routing_targets"}
     return {key: value for key, value in (metadata or {}).items() if key not in internal_keys}
 
 
