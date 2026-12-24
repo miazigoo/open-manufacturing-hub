@@ -354,3 +354,138 @@ async def test_disabled_route_records_a_skip_without_contacting_erp(client, monk
     assert [item["id"] for item in journal.json()] == [body["registration"]["id"]]
     other_batch = await client.get("/api/chz-aggregations/registrations", params={"source_document_id": "another-batch"})
     assert other_batch.json() == []
+
+
+@pytest.mark.anyio
+async def test_chz_aggregation_diagnostics_reconcile_retry_and_health(client, monkeypatch):
+    from app.chz_aggregations import service
+
+    await client.post("/api/packages/omh-package-onec/install", json={"install_demo_data": False})
+    await client.patch("/api/chz-aggregations/settings", json={"onec_url": "https://erp.test/hs/chz/aggregation", "onec_enabled": True})
+
+    step = {"mode": "503"}
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, **kwargs):
+            if step["mode"] == "503":
+                return httpx.Response(503, text="Service Unavailable")
+            if step["mode"] == "422":
+                return httpx.Response(
+                    422,
+                    json={
+                        "success": False,
+                        "error": "В пуле ERP по заказу 260001/1000 не найдено ни одного КМ из 1.",
+                        "error_code": "ORDER_NOT_FOUND_IN_POOL",
+                        "error_id": "11111111-2222-3333-4444-555555555555",
+                        "stage": "поиск реквизитов заказа",
+                        "diagnostics": {"missing_count": 1, "found_in_other_orders": [{"emission_number": "9999"}]},
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "status": "draft",
+                    "document_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                    "document_number": "АА-000123",
+                    "extension_version": "2026.12.24.1",
+                    "warnings": ["Номенклатура не заполнена автоматически."],
+                },
+            )
+
+        async def get(self, url, **kwargs):
+            if url.endswith("/health"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "ok": True,
+                        "extension_version": "2026.12.24.1",
+                        "has_register_rights": True,
+                        "has_document_rights": True,
+                    },
+                )
+            if url.endswith("/aggregation/status"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "ok": True,
+                        "exists": step["mode"] == "reconcile_found",
+                        "document_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                        "document_number": "АА-000123",
+                        "marked_for_deletion": False,
+                        "total_codes": 1,
+                        "total_aggregates": 1,
+                    },
+                )
+            return httpx.Response(404)
+
+    monkeypatch.setattr(service.httpx, "AsyncClient", FakeAsyncClient)
+
+    # 1. Health check
+    health = await client.get("/api/chz-aggregations/health")
+    assert health.status_code == 200
+    assert health.json()["ok"] is True
+    assert health.json()["extension_version"] == "2026.12.24.1"
+
+    # 2. Transient 503 schedules backoff retry + creates IntegrationEvent + saves payload artifact
+    res = await client.post(
+        "/api/chz-aggregations/register-file",
+        data={"order_number": "26-0001/1000", "source_document_id": "batch-retry-1"},
+        files={"file": ("test.csv", b"010123456789012321ABCD\x1d93TEST\t00046306261900008223\n", "text/csv")},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "failed"
+    reg = body["registration"]
+    assert reg["metadata_json"]["event_id"]
+    assert reg["metadata_json"]["payload_artifact_id"]
+    assert reg["metadata_json"]["forward_retry"]["status"] == "pending"
+
+    # 3. Reconcile when 1C reports exists=False sets confirmed_absent_in_1c
+    step["mode"] = "reconcile_absent"
+    rec_absent = await client.post(f"/api/chz-aggregations/registrations/{reg['id']}/reconcile")
+    assert rec_absent.status_code == 200
+    assert rec_absent.json()["exists_in_1c"] is False
+    assert rec_absent.json()["registration"]["metadata_json"]["onec_forward"]["confirmed_absent_in_1c"] is True
+
+    # 4. Retry succeeds -> status becomes forwarded with document_number & warnings
+    step["mode"] = "200"
+    retried = await client.post(f"/api/chz-aggregations/registrations/{reg['id']}/retry")
+    assert retried.status_code == 200
+    assert retried.json()["success"] is True
+    assert retried.json()["status"] == "forwarded"
+    assert retried.json()["registration"]["metadata_json"]["onec_forward"]["document_number"] == "АА-000123"
+    assert retried.json()["warnings"] == ["Номенклатура не заполнена автоматически."]
+
+    # 5. Idempotency: re-posting the same source_document_id does not create a duplicate row
+    dup = await client.post(
+        "/api/chz-aggregations/register-file",
+        data={"order_number": "26-0001/1000", "source_document_id": "batch-retry-1"},
+        files={"file": ("test.csv", b"010123456789012321ABCD\x1d93TEST\t00046306261900008223\n", "text/csv")},
+    )
+    assert dup.status_code == 200
+    assert dup.json()["registration"]["id"] == reg["id"]
+    journal = await client.get("/api/chz-aggregations/registrations", params={"source_document_id": "batch-retry-1"})
+    assert len(journal.json()) == 1
+
+    # 6. Structured 422 diagnostics preserved
+    step["mode"] = "422"
+    bad = await client.post(
+        "/api/chz-aggregations/register-file",
+        data={"order_number": "26-0001/1000", "source_document_id": "batch-422-1"},
+        files={"file": ("test.csv", b"010123456789012321ABCD\x1d93TEST\t00046306261900008223\n", "text/csv")},
+    )
+    fwd = bad.json()["registration"]["metadata_json"]["onec_forward"]
+    assert fwd["error_code"] == "ORDER_NOT_FOUND_IN_POOL"
+    assert fwd["stage"] == "поиск реквизитов заказа"
+    assert fwd["diagnostics"]["missing_count"] == 1
+    assert fwd["confirmed_rejected_by_1c"] is True

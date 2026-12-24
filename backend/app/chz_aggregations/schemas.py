@@ -155,3 +155,24 @@ class ChzDnpPullResponse(BaseModel):
     rows: list[ChzDnpPullRow] = Field(default_factory=list)
     event_id: UUID | None = None
     timeline_url: str | None = None
+
+
+class ChzAggregationReconcileResponse(BaseModel):
+    ok: bool
+    status: str
+    exists_in_1c: bool | None = None
+    message: str
+    registration: ChzAggregationRegistrationRead
+    onec_status: dict[str, Any] | None = None
+
+
+class ChzAggregationHealthResponse(BaseModel):
+    ok: bool
+    onec_enabled: bool
+    health_url: str
+    http_status: int | None = None
+    extension_version: str | None = None
+    has_register_rights: bool | None = None
+    has_document_rights: bool | None = None
+    error: str | None = None
+    details: dict[str, Any] = Field(default_factory=dict)
